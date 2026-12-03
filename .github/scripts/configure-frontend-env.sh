@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # Source from the deployment step so the normalized values reach docker's env file.
 configure_horsetrack_frontend_env() {
-  local frontend_origin='https://horsetrack-b3w.vercel.app'
+  local frontend_origin='https://horsetrack-swp391.vercel.app'
   local existing_origins="${CORS_ALLOWED_ORIGINS:-http://localhost:5173}"
 
-  if [[ ",${existing_origins//[[:space:]]/}," != *",${frontend_origin},"* ]]; then
-    existing_origins="${existing_origins},${frontend_origin}"
-  fi
+  local origin
+  for origin in 'https://horsetrack-b3w.vercel.app' "$frontend_origin"; do
+    if [[ ",${existing_origins//[[:space:]]/}," != *",${origin},"* ]]; then
+      existing_origins="${existing_origins},${origin}"
+    fi
+  done
   CORS_ALLOWED_ORIGINS="$existing_origins"
   VNPAY_FRONTEND_RESULT_URL="${frontend_origin}/owner/invoices"
 
