@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - deploy
+      - codex/deploy-be-domain-20261203-b343c675
   workflow_dispatch:
 
 permissions:
@@ -27,6 +28,14 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          repository: HuaTrongNghia/SWP391_B3W_3
+          ref: 47af3cba12906ca8a23f63557d78af54b957580c
+
+      - name: Verify deployed source
+        run: |
+          test "$(git rev-parse HEAD)" = "47af3cba12906ca8a23f63557d78af54b957580c"
+          bash .github/scripts/test-frontend-env.sh
 
       - name: Build Docker image
         env:
@@ -51,6 +60,7 @@ jobs:
           STAFF_LOGIN_URL: ${{ secrets.STAFF_LOGIN_URL }}
         run: |
           set -euo pipefail
+          source .github/scripts/configure-frontend-env.sh
           # QA H4: mật khẩu DB và JWT secret không còn giá trị mặc định trong code - thiếu thì dừng trước khi gỡ container đang chạy
           for name in DB_PASSWORD JWT_SECRET; do
             if [[ -z "${!name:-}" ]]; then
