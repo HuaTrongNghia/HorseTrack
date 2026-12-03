@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - deploy
+      - deploy-be
   workflow_dispatch:
 
 permissions:
@@ -51,6 +52,7 @@ jobs:
           STAFF_LOGIN_URL: ${{ secrets.STAFF_LOGIN_URL }}
         run: |
           set -euo pipefail
+          source .github/scripts/configure-frontend-env.sh
           # QA H4: mật khẩu DB và JWT secret không còn giá trị mặc định trong code - thiếu thì dừng trước khi gỡ container đang chạy
           for name in DB_PASSWORD JWT_SECRET; do
             if [[ -z "${!name:-}" ]]; then
