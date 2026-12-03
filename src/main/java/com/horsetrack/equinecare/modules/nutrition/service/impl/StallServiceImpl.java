@@ -28,7 +28,7 @@ public class StallServiceImpl implements StallService {
     @Override
     @Transactional
     public StallResponseDTO updateCleanStatus(Integer stallId, com.horsetrack.equinecare.modules.nutrition.dto.StallCleanStatusDTO request) {
-        var stall = stallRepository.findById(stallId)
+        var stall = stallRepository.findByIdForUpdate(stallId)
                 .orElseThrow(() -> new com.horsetrack.equinecare.common.exception.ResourceNotFoundException("Không tìm thấy chuồng với ID: " + stallId));
         String username = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication().getName();
         var user = userRepository.findByUsername(username)
@@ -56,7 +56,12 @@ public class StallServiceImpl implements StallService {
     @Override
     @Transactional
     public void markCleanedByTask(com.horsetrack.equinecare.modules.horse.entity.Stall stall, String taskLabel) {
-        if (stall == null || "CLEAN".equals(stall.getCleanStatus()) || "MAINTENANCE".equals(stall.getCleanStatus())) {
+        if (stall == null) {
+            return;
+        }
+        stall = stallRepository.findByIdForUpdate(stall.getStallId())
+                .orElseThrow(() -> new com.horsetrack.equinecare.common.exception.ResourceNotFoundException("Không tìm thấy chuồng của việc dọn chuồng"));
+        if ("CLEAN".equals(stall.getCleanStatus()) || "MAINTENANCE".equals(stall.getCleanStatus())) {
             return;
         }
         String before = stall.getCleanStatus();

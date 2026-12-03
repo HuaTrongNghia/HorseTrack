@@ -35,6 +35,12 @@ public class AppNotificationController {
         return ResponseEntity.ok(ApiResponse.ok("OK", Map.of("count", appNotificationService.unreadCount())));
     }
 
+    @GetMapping("/{id}")
+    @Operation(summary = "Chi tiết thông báo của tôi")
+    public ResponseEntity<ApiResponse<AppNotificationDTO>> detail(@PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.ok("Lấy thông báo thành công", appNotificationService.detail(id)));
+    }
+
     @PutMapping("/{id}/read")
     @Operation(summary = "Đánh dấu một thông báo đã đọc")
     public ResponseEntity<ApiResponse<Void>> markRead(@PathVariable Long id) {

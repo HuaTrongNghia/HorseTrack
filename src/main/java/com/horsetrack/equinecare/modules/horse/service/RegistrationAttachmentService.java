@@ -47,7 +47,7 @@ public class RegistrationAttachmentService {
     /** Chủ ngựa tải giấy tờ lên hồ sơ đang chờ duyệt (mới nộp hoặc vừa nộp lại) */
     @Transactional
     public RegistrationAttachmentDTO upload(Integer horseId, MultipartFile file, String docType) {
-        Horse horse = findHorse(horseId);
+        Horse horse = findHorseForUpdate(horseId);
         User owner = currentUser();
         if (!horse.getOwner().getUserId().equals(owner.getUserId())) {
             throw new AccessDeniedException("Bạn chỉ được đính kèm giấy tờ cho ngựa của chính mình");
@@ -78,7 +78,7 @@ public class RegistrationAttachmentService {
             throw new IllegalArgumentException("Mỗi hồ sơ đính kèm tối đa " + MAX_FILES_PER_REGISTRATION + " tệp.");
         }
 
-        RegistrationAttachment att = attachmentRepository.saveAndFlush(RegistrationAttachment.builder()
+        RegistrationAttachment att = storeFile(RegistrationAttachment.builder()
                 .registration(reg)
                 .docType(type)
                 .fileName(safeFileName(file.getOriginalFilename(), mime))
@@ -87,13 +87,46 @@ public class RegistrationAttachmentService {
                 .mimeType(mime)
                 .uploadedAt(LocalDateTime.now())
                 .hasProblem(false)
-                .build());
-        att.setFileUrl(fileUrl(att.getAttachmentId()));
-        attachmentRepository.saveAndFlush(att);
-        attachmentRepository.updateContent(att.getAttachmentId(), content);
+                .build(), content);
         auditTrail.record("UPLOAD_REG_DOC", "Registration_Attachments", null,
                 "tệp #" + att.getAttachmentId() + " " + att.getFileName() + " (" + type + ") | hồ sơ " + reg.getRegistrationCode() + " | ngựa " + horse.getHorseName());
         return toDto(att);
+    }
+
+    void carryForward(HorseRegistration from, HorseRegistration to) {
+        List<RegistrationAttachment> sources = attachmentRepository
+                .findByRegistration_RegistrationIdInOrderByAttachmentIdAsc(List.of(from.getRegistrationId())).stream()
+                .filter(file -> file.getDocType() != null && DOC_TYPES.contains(file.getDocType()))
+                .toList();
+        if (sources.size() > MAX_FILES_PER_REGISTRATION) {
+            throw new IllegalArgumentException("Không thể nộp lại: hồ sơ cũ có quá " + MAX_FILES_PER_REGISTRATION + " tệp.");
+        }
+        for (RegistrationAttachment source : sources) {
+            byte[] content = attachmentRepository.findContent(source.getAttachmentId());
+            if (content == null || content.length == 0) {
+                throw new IllegalArgumentException("Không thể nộp lại: tệp #" + source.getAttachmentId() + " không có nội dung.");
+            }
+            storeFile(RegistrationAttachment.builder()
+                    .registration(to)
+                    .docType(source.getDocType())
+                    .fileName(source.getFileName())
+                    .fileSizeKb(source.getFileSizeKb())
+                    .mimeType(source.getMimeType())
+                    .uploadedAt(source.getUploadedAt())
+                    .fileUrl("pending")
+                    .hasProblem(false)
+                    .build(), content);
+        }
+    }
+
+    private RegistrationAttachment storeFile(RegistrationAttachment attachment, byte[] content) {
+        RegistrationAttachment saved = attachmentRepository.saveAndFlush(attachment);
+        saved.setFileUrl(fileUrl(saved.getAttachmentId()));
+        attachmentRepository.saveAndFlush(saved);
+        if (attachmentRepository.updateContent(saved.getAttachmentId(), content) != 1) {
+            throw new IllegalStateException("Không lưu được nội dung tệp #" + saved.getAttachmentId() + ".");
+        }
+        return saved;
     }
 
     /** Club Manager hoặc chủ ngựa xem danh sách giấy tờ của mọi hồ sơ của ngựa (mới nhất trước) */
@@ -129,10 +162,10 @@ public class RegistrationAttachmentService {
     /** Chủ ngựa gỡ tệp khi hồ sơ còn chờ duyệt */
     @Transactional
     public void delete(Integer horseId, Integer attachmentId) {
+        Horse horse = findHorseForUpdate(horseId);
         RegistrationAttachment att = findAttachment(attachmentId);
         HorseRegistration reg = att.getRegistration();
-        Horse horse = reg.getHorse();
-        if (!horse.getHorseId().equals(horseId)) {
+        if (!reg.getHorse().getHorseId().equals(horseId)) {
             throw new ResourceNotFoundException("Ngựa #" + horseId + " không có tệp #" + attachmentId);
         }
         if (!horse.getOwner().getUserId().equals(currentUser().getUserId())) {
@@ -207,6 +240,11 @@ public class RegistrationAttachmentService {
 
     private Horse findHorse(Integer id) {
         return horseRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ngựa với ID: " + id));
+    }
+
+    private Horse findHorseForUpdate(Integer id) {
+        return horseRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ngựa với ID: " + id));
     }
 
     private User currentUser() {

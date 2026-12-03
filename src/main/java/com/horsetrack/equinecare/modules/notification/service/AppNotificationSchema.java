@@ -22,7 +22,7 @@ public class AppNotificationSchema {
                             user_id INT NOT NULL,
                             purpose VARCHAR(40) NOT NULL,
                             title NVARCHAR(255) NOT NULL,
-                            message NVARCHAR(1000) NOT NULL,
+                            message NVARCHAR(MAX) NOT NULL,
                             link NVARCHAR(255) NULL,
                             is_read BIT NOT NULL CONSTRAINT DF_App_Notifications_read DEFAULT (0),
                             created_at DATETIME2 NOT NULL

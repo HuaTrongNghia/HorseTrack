@@ -62,6 +62,24 @@ public class SessionReadingView {
                 .recordedAt(r.getRecordedAt())
                 .heartRate(r.getHeartRateBpm())
                 .speedKmh(r.getSpeedKmh())
+                .segmentNo(r.getSegmentNo())
+                .segmentStartM(r.getSegmentStartM())
+                .segmentEndM(r.getSegmentEndM())
+                .thresholdExceeded(r.getThresholdExceeded())
                 .build();
+    }
+
+    public String monitoringStatus(TrainingSession session, List<SessionReading> readings) {
+        if (readings == null || readings.isEmpty()) return "NO_READINGS";
+        // Insertion order determines current state, even when legacy clients backdate a measurement.
+        SessionReading latest = readings.stream().max(Comparator
+                .comparing(SessionReading::getReadingId, Comparator.nullsFirst(Comparator.naturalOrder()))
+                .thenComparing(SessionReading::getRecordedAt, Comparator.nullsFirst(Comparator.naturalOrder())))
+                .orElseThrow();
+        boolean exceeded = latest.getThresholdExceeded() != null ? latest.getThresholdExceeded()
+                : latest.getHeartRateBpm() > maxHeartRate(session)
+                || (latest.getSpeedKmh() != null && latest.getSpeedKmh().compareTo(maxSpeedKmh(session)) > 0);
+        if (exceeded) return "EXCEEDED";
+        return SessionReading.PHASE_RECOVERY.equals(latest.getReadingPhase()) ? "RECOVERED" : "NORMAL";
     }
 }

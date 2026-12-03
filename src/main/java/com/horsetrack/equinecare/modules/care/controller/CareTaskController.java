@@ -7,6 +7,7 @@ import com.horsetrack.equinecare.modules.care.service.CareTaskService;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -69,5 +70,14 @@ public class CareTaskController {
     public ResponseEntity<ApiResponse<Void>> completeTask(@PathVariable Integer taskId) {
         careTaskService.completeTask(taskId);
         return ResponseEntity.ok(ApiResponse.ok("Đã hoàn thành công việc!", null));
+    }
+
+    @GetMapping("/horses/{horseId}/history")
+    @PreAuthorize("hasAuthority('Groom')")
+    @Operation(summary = "Lịch sử chăm sóc ngựa trong khu của Groom")
+    public ApiResponse<Page<CareTaskDTO>> history(@PathVariable Integer horseId,
+                                                  @RequestParam(defaultValue = "0") int page,
+                                                  @RequestParam(defaultValue = "20") int size) {
+        return ApiResponse.ok("Lấy lịch sử chăm sóc thành công", careTaskService.getHorseHistory(horseId, page, size));
     }
 }

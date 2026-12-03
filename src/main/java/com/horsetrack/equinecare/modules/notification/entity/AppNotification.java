@@ -29,7 +29,7 @@ public class AppNotification {
     @Column(name = "title", nullable = false, length = 255)
     private String title;
 
-    @Column(name = "message", nullable = false, length = 1000)
+    @Column(name = "message", nullable = false, columnDefinition = "NVARCHAR(MAX)")
     private String message;
 
     /** Đường dẫn FE (vd. /trainer, /owner/invoices) — tùy chọn. */

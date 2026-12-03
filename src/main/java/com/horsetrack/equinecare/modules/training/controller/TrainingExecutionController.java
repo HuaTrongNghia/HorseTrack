@@ -89,10 +89,10 @@ public class TrainingExecutionController {
         return ResponseEntity.ok(ApiResponse.ok("Đã ghi nhận nhịp tim hồi phục", sessionMonitorService.addRecovery(sessionId, request)));
     }
 
-    // HLV điều chỉnh và cho buổi tập tạm dừng tập tiếp (nhịp hồi phục phải dưới ngưỡng, ngựa không bị khóa)
+    // HLV điều chỉnh và cho tập tiếp ngay; khóa huấn luyện y tế vẫn có hiệu lực.
     @PutMapping("/{sessionId}/resume")
     @PreAuthorize("hasAuthority('Trainer')")
-    @Operation(summary = "Cho buổi tập tiếp tục", description = "HLV điều chỉnh buổi đang tạm dừng. Nhịp hồi phục phải dưới ngưỡng và ngựa không bị khóa.")
+    @Operation(summary = "Điều chỉnh và cho buổi tập tiếp tục", description = "HLV quyết định tập tiếp ngay sau điều chỉnh, không bắt buộc có nhịp tim hồi phục. Ngựa bị khóa y tế không được tiếp tục. Áp dụng thay đổi cho phần còn lại và các phiên chưa bắt đầu trong cùng giai đoạn.")
     public ResponseEntity<ApiResponse<com.horsetrack.equinecare.modules.training.dto.TrainingSessionDTO>> resumeSession(
             @PathVariable Integer sessionId,
             @Valid @RequestBody com.horsetrack.equinecare.modules.training.dto.SessionResumeRequestDTO request) {

@@ -30,7 +30,6 @@ public class AppNotificationService {
 
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
     private static final int TITLE_MAX = 255;
-    private static final int MSG_MAX = 1000;
 
     private final AppNotificationRepository repository;
     private final UserRepository userRepository;
@@ -46,7 +45,7 @@ public class AppNotificationService {
                     .userId(user.getUserId())
                     .purpose(purpose == null ? "GENERAL" : purpose)
                     .title(clip(title, TITLE_MAX))
-                    .message(clip(message == null ? "" : message, MSG_MAX))
+                    .message(message == null ? "" : message)
                     .link(StringUtils.hasText(link) ? clip(link, 255) : null)
                     .read(false)
                     .createdAt(LocalDateTime.now())
@@ -81,6 +80,15 @@ public class AppNotificationService {
     @Transactional(readOnly = true)
     public long unreadCount() {
         return repository.countByUserIdAndReadFalse(currentUser().getUserId());
+    }
+
+    @Transactional(readOnly = true)
+    public AppNotificationDTO detail(Long id) {
+        Integer userId = currentUser().getUserId();
+        return repository.findById(id)
+                .filter(row -> userId.equals(row.getUserId()))
+                .map(this::toDto)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thông báo #" + id));
     }
 
     @Transactional

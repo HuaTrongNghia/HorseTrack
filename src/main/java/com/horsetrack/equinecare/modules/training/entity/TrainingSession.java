@@ -44,6 +44,13 @@ public class TrainingSession {
     @Column(name = "max_speed_kmh", precision = 5, scale = 2)
     private java.math.BigDecimal maxSpeedKmh;
 
+    // Null identifies sessions started before distance tracking was introduced.
+    @Column(name = "total_distance_m", precision = 10, scale = 2)
+    private java.math.BigDecimal totalDistanceM;
+
+    @Column(name = "target_speed_kmh", precision = 5, scale = 2)
+    private java.math.BigDecimal targetSpeedKmh;
+
     @Column(name = "started_at")
     private LocalDateTime startedAt;
 

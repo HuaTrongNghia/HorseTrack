@@ -34,7 +34,7 @@ import java.util.List;
 /**
  * F22-02: Groom bắt đầu buổi tập và nhập chỉ số; chỉ số vượt ngưỡng thì buổi tập tự tạm dừng
  * (PAUSED_PENDING_TRAINER), chặn nhập tiếp và báo HLV. Khi tạm dừng Groom nhập nhịp tim hồi phục;
- * HLV cho tập tiếp khi nhịp hồi phục dưới ngưỡng, hoặc dừng & gửi bác sĩ (PUT /stop).
+ * HLV điều chỉnh và quyết định tập tiếp ngay, hoặc dừng & gửi bác sĩ (PUT /stop).
  */
 @Slf4j
 @Service
@@ -72,6 +72,7 @@ public class SessionMonitorService {
         if (plan != null && !TrainingPlanActivator.PLAN_ACTIVE.equalsIgnoreCase(plan.getStatus())) {
             throw new IllegalArgumentException("Giáo án '" + plan.getPlanName() + "' đang ở trạng thái " + plan.getStatus() + ", chưa thể bắt đầu buổi tập.");
         }
+        SessionDistanceTracking.initialize(session);
         session.setStatus(TrainingPlanActivator.SESSION_IN_PROGRESS);
         session.setStartedAt(LocalDateTime.now().withNano(0));
         sessionRepository.save(session);
@@ -86,22 +87,20 @@ public class SessionMonitorService {
         TrainingSession session = findSession(sessionId);
         checkAssignedGroom(session, groom);
         if (TrainingPlanActivator.SESSION_PAUSED_PENDING_TRAINER.equalsIgnoreCase(session.getStatus())) {
-            throw new IllegalArgumentException("Buổi tập đang tạm dừng chờ HLV quyết định, không nhập thêm chỉ số. Hãy nhập nhịp tim hồi phục.");
+            throw new IllegalArgumentException("Buổi tập đang tạm dừng chờ HLV quyết định, không nhập thêm chỉ số đoạn đường.");
         }
         if (!TrainingPlanActivator.SESSION_IN_PROGRESS.equalsIgnoreCase(session.getStatus())) {
             throw new IllegalArgumentException("Chỉ nhập chỉ số khi buổi tập đang diễn ra (hiện tại: " + session.getStatus() + "). Hãy bắt đầu buổi tập trước.");
         }
         checkNotLocked(session, "nhập chỉ số");
 
-        LocalDateTime at = parseTime(request.getTime(), session);
-        readingRepository.save(SessionReading.builder()
-                .session(session)
-                .readingPhase(SessionReading.PHASE_SESSION)
-                .recordedAt(at)
-                .heartRateBpm(request.getHeartRate())
-                .speedKmh(request.getSpeedKmh())
-                .build());
-
+        boolean tracked = session.getTotalDistanceM() != null;
+        List<SessionReading> previous = readingRepository.findBySession_SessionIdInOrderByRecordedAtAscReadingIdAsc(List.of(sessionId));
+        SessionDistanceTracking.Segment segment = tracked ? SessionDistanceTracking.next(session, previous, request.getSegmentNo()) : null;
+        if (!tracked && request.getSegmentNo() != null) {
+            throw new IllegalArgumentException("Phiên cũ nhập theo giờ, không chuyển các lần đo cũ thành đoạn đường.");
+        }
+        LocalDateTime at = tracked ? LocalDateTime.now().withNano(0) : parseTime(request.getTime(), session);
         int maxHr = readingView.maxHeartRate(session);
         BigDecimal maxSpeed = readingView.maxSpeedKmh(session);
         List<String> over = new ArrayList<>();
@@ -111,6 +110,13 @@ public class SessionMonitorService {
         if (request.getSpeedKmh().compareTo(maxSpeed) > 0) {
             over.add("tốc độ " + plain(request.getSpeedKmh()) + " km/h vượt ngưỡng " + plain(maxSpeed) + " km/h");
         }
+        readingRepository.save(SessionReading.builder()
+                .session(session).readingPhase(SessionReading.PHASE_SESSION).recordedAt(at)
+                .heartRateBpm(request.getHeartRate()).speedKmh(request.getSpeedKmh())
+                .segmentNo(segment == null ? null : segment.segmentNo())
+                .segmentStartM(segment == null ? null : segment.fromM())
+                .segmentEndM(segment == null ? null : segment.toM())
+                .thresholdExceeded(!over.isEmpty()).build());
         if (!over.isEmpty()) {
             String reason = String.join(", ", over);
             reason = Character.toUpperCase(reason.charAt(0)) + reason.substring(1);
@@ -137,9 +143,10 @@ public class SessionMonitorService {
         readingRepository.save(SessionReading.builder()
                 .session(session)
                 .readingPhase(SessionReading.PHASE_RECOVERY)
-                .recordedAt(parseTime(request.getTime(), session))
+                .recordedAt(session.getTotalDistanceM() == null ? parseTime(request.getTime(), session) : LocalDateTime.now().withNano(0))
                 .heartRateBpm(request.getHeartRate())
                 .speedKmh(BigDecimal.ZERO)
+                .thresholdExceeded(request.getHeartRate() >= readingView.maxHeartRate(session))
                 .build());
         return toDto(session);
     }
@@ -160,13 +167,6 @@ public class SessionMonitorService {
 
         // So với ngưỡng đang áp dụng lúc tạm dừng (không dùng ngưỡng mới để tránh nới ngưỡng cho qua)
         int maxHr = readingView.maxHeartRate(session);
-        SessionReading recovery = readingRepository
-                .findFirstBySession_SessionIdAndReadingPhaseOrderByRecordedAtDescReadingIdDesc(session.getSessionId(), SessionReading.PHASE_RECOVERY)
-                .orElseThrow(() -> new IllegalArgumentException("Chưa có nhịp tim hồi phục. Groom cần nhập nhịp hồi phục trước khi HLV cho tập tiếp."));
-        if (recovery.getHeartRateBpm() >= maxHr) {
-            throw new IllegalArgumentException("Nhịp tim hồi phục gần nhất " + recovery.getHeartRateBpm() + " bpm chưa dưới ngưỡng " + maxHr
-                    + " bpm. Chờ ngựa hồi phục hoặc dừng buổi tập & gửi bác sĩ.");
-        }
         if (request.getMaxHeartRate() != null && request.getMaxHeartRate() > maxHr) {
             throw new IllegalArgumentException("Ngưỡng nhịp tim mới không được cao hơn ngưỡng lúc tạm dừng (" + maxHr + " bpm).");
         }
@@ -182,11 +182,17 @@ public class SessionMonitorService {
                 raceTrainingGuard.assertAllowed(horse, range[0], range[1], newIntensity, "điều chỉnh giai đoạn " + ph.getPhaseNo() + " lên");
             });
         }
+        if (request.getDistanceM() != null && session.getTotalDistanceM() != null) {
+            var savedReadings = readingRepository.findBySession_SessionIdInOrderByRecordedAtAscReadingIdAsc(List.of(sessionId));
+            SessionDistanceTracking.adjustDistance(session, savedReadings, BigDecimal.valueOf(request.getDistanceM()));
+        }
         applyPhaseAdjustment(session, request);
+        if (request.getTargetSpeedKmh() != null) session.setTargetSpeedKmh(request.getTargetSpeedKmh());
 
         List<String> parts = new ArrayList<>();
         if (StringUtils.hasText(request.getIntensity())) parts.add("cường độ " + request.getIntensity().trim());
         if (request.getDistanceM() != null) parts.add("cự ly " + request.getDistanceM() + " m");
+        if (request.getTargetSpeedKmh() != null) parts.add("tốc độ mục tiêu " + plain(request.getTargetSpeedKmh()) + " km/h");
         if (request.getMaxHeartRate() != null) {
             parts.add("ngưỡng nhịp tim " + maxHr + " -> " + request.getMaxHeartRate() + " bpm");
             session.setMaxHeartRate(request.getMaxHeartRate());
@@ -202,7 +208,11 @@ public class SessionMonitorService {
         session.setNotes(append(session.getNotes(), adjust.toString()));
         sessionRepository.save(session);
         auditTrail.record("RESUME_SESSION", "training_sessions", "status=PAUSED_PENDING_TRAINER | " + pausedReason,
-                "status=IN_PROGRESS | buổi tập #" + session.getSessionId() + horseLabel(session) + " | hồi phục " + recovery.getHeartRateBpm() + " bpm");
+                "status=IN_PROGRESS | buổi tập #" + session.getSessionId() + horseLabel(session) + " | HLV điều chỉnh và quyết định tập tiếp");
+        if (session.getAssignedTo() != null) {
+            appNotifications.push(session.getAssignedTo(), "TRAINING_RESUMED", "HLV đã cho phiên tập tiếp tục",
+                    adjust.toString(), "/groom/sessions");
+        }
         return toDto(session);
     }
 
@@ -218,6 +228,10 @@ public class SessionMonitorService {
                 .assignedToName(s.getAssignedTo() != null ? s.getAssignedTo().getFullName() : null)
                 .maxHeartRate(readingView.maxHeartRate(s))
                 .maxSpeedKmh(readingView.maxSpeedKmh(s))
+                .totalDistanceM(s.getTotalDistanceM())
+                .targetSpeedKmh(s.getTargetSpeedKmh())
+                .segments(SessionDistanceTracking.segments(s, list))
+                .monitoringStatus(readingView.monitoringStatus(s, list))
                 .startedAt(s.getStartedAt())
                 .pausedAt(s.getPausedAt())
                 .pausedReason(s.getPausedReason())
@@ -242,6 +256,14 @@ public class SessionMonitorService {
             }
             if (request.getMaxHeartRate() != null) {
                 ph.setHrLimitBpm(request.getMaxHeartRate());
+            }
+            if (request.getTargetSpeedKmh() != null) ph.setTargetSpeedKmh(request.getTargetSpeedKmh());
+            for (TrainingSession next : plan.getSessions()) {
+                if (next.getSessionDate() == null || next.getStartedAt() != null
+                        || !("PENDING".equalsIgnoreCase(next.getStatus()) || "CONFIRMED".equalsIgnoreCase(next.getStatus()))) continue;
+                if (TrainingPlanPhases.phaseOn(plan, next.getSessionDate().toLocalDate()).orElse(null) != ph) continue;
+                if (request.getMaxHeartRate() != null) next.setMaxHeartRate(request.getMaxHeartRate());
+                if (request.getDistanceM() != null || request.getTargetSpeedKmh() != null) SessionDistanceTracking.initialize(next);
             }
         });
     }
@@ -283,7 +305,7 @@ public class SessionMonitorService {
                     "<p>Xin chào <b>" + HtmlUtils.htmlEscape(String.valueOf(trainer.getFullName())) + "</b>,</p>"
                             + "<p>Buổi tập #" + session.getSessionId() + " (" + HtmlUtils.htmlEscape(session.getActivityType()) + ") của ngựa <b>"
                             + HtmlUtils.htmlEscape(horseName) + "</b> đã tự tạm dừng: " + HtmlUtils.htmlEscape(reason) + ".</p>"
-                            + "<p>Groom sẽ nhập nhịp tim hồi phục. Hãy vào trang phiên tập để cho tập tiếp (khi nhịp hồi phục dưới ngưỡng) "
+                            + "<p>Hãy vào trang phiên tập để điều chỉnh giáo án và quyết định cho tập tiếp ngay "
                             + "hoặc dừng buổi tập &amp; gửi bác sĩ.</p>");
         } catch (Exception ex) {
             log.warn("Không gửi được email tạm dừng buổi tập tới HLV: {}", ex.getMessage());
@@ -330,7 +352,7 @@ public class SessionMonitorService {
     }
 
     private TrainingSession findSession(Integer sessionId) {
-        return sessionRepository.findById(sessionId)
+        return sessionRepository.findByIdForUpdate(sessionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy buổi tập với ID: " + sessionId));
     }
 

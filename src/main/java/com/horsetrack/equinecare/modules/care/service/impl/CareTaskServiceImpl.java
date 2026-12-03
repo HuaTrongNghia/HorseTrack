@@ -17,8 +17,11 @@ import com.horsetrack.equinecare.modules.inventory.repository.InventoryItemRepos
 import com.horsetrack.equinecare.modules.nutrition.entity.NutritionPlan;
 import com.horsetrack.equinecare.modules.nutrition.entity.NutritionPlanDetail;
 import com.horsetrack.equinecare.modules.nutrition.repository.NutritionPlanRepository;
+import com.horsetrack.equinecare.modules.nutrition.service.NutritionScope;
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -46,6 +49,7 @@ public class CareTaskServiceImpl implements CareTaskService {
     private final com.horsetrack.equinecare.modules.audit.service.AuditTrail auditTrail;
     private final com.horsetrack.equinecare.modules.care.service.HorseScheduleGuard scheduleGuard;
     private final com.horsetrack.equinecare.modules.nutrition.service.StallService stallService;
+    private final NutritionScope nutritionScope;
 
     // Việc chưa xong (còn có thể bị cảnh báo trễ)
     static final List<String> OPEN_STATUSES = List.of("TODO", "IN_PROGRESS");
@@ -169,13 +173,28 @@ public class CareTaskServiceImpl implements CareTaskService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public Page<CareTaskDTO> getHorseHistory(Integer horseId, int page, int size) {
+        Horse horse = horseRepository.findById(horseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ngựa với ID: " + horseId));
+        nutritionScope.checkGroomZone(getLoggedInUser(), horse);
+        return careTaskRepository.findHistory(horseId, PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, 50)))
+                .map(this::mapToDTO);
+    }
+
+    @Override
     @Transactional(rollbackFor = Exception.class)
     public void completeTask(Integer taskId) {
         User user = getLoggedInUser();
-        CareTask task = careTaskRepository.findById(taskId)
+        Integer horseId = careTaskRepository.findHorseIdByTaskId(taskId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy công việc với ID: " + taskId));
+        // Đồng bộ với chuyển chuồng trước khi đọc lại người đang được giao việc.
+        horseRepository.findByIdForUpdate(horseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ngựa với ID: " + horseId));
+        CareTask task = careTaskRepository.findByIdForUpdate(taskId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy công việc với ID: " + taskId));
 
-        if (task.getGroom() != null && !task.getGroom().getUserId().equals(user.getUserId())) {
+        if (task.getGroom() == null || !task.getGroom().getUserId().equals(user.getUserId())) {
             throw new AccessDeniedException("Bạn không được phân công công việc này");
         }
 
@@ -233,7 +252,7 @@ public class CareTaskServiceImpl implements CareTaskService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public CareTaskDTO createTask(CareTaskCreateRequestDTO request) {
-        Horse horse = horseRepository.findById(request.getHorseId())
+        Horse horse = horseRepository.findByIdForUpdate(request.getHorseId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ngựa với ID: " + request.getHorseId()));
         // Trainer chỉ giao việc chăm sóc cho ngựa được Club Manager phân công cho mình
         horseAccessGuard.checkAssigned(horse);

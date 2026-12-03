@@ -9,6 +9,9 @@ import java.util.List;
 
 @Repository
 public interface TrainingSessionRepository extends JpaRepository<TrainingSession, Integer> {
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("SELECT s FROM TrainingSession s WHERE s.sessionId = :id")
+    java.util.Optional<TrainingSession> findByIdForUpdate(@org.springframework.data.repository.query.Param("id") Integer id);
     List<TrainingSession> findByTrainingPlan_Horse_HorseIdAndStatusInOrderBySessionIdDesc(
             Integer horseId, java.util.Collection<String> statuses);
 

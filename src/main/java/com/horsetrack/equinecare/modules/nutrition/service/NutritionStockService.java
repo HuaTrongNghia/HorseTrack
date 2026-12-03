@@ -12,6 +12,7 @@ import com.horsetrack.equinecare.modules.nutrition.entity.NutritionPlan;
 import com.horsetrack.equinecare.modules.nutrition.entity.NutritionPlanDetail;
 import com.horsetrack.equinecare.modules.nutrition.repository.NutritionPlanRepository;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -165,6 +166,8 @@ public class NutritionStockService {
     public NutritionStockRequestDTO issueDay(Integer planId, LocalDate day) {
         NutritionPlan plan = planRepository.findById(planId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thực đơn #" + planId));
+        // Cùng thứ tự khóa với xác nhận bữa ăn và bàn giao công việc.
+        entityManager.refresh(plan.getHorse(), LockModeType.PESSIMISTIC_WRITE);
         List<MaterialRequisition> pending = requisitions.liveForDay(planId, day).stream()
                 .filter(r -> NutritionRequisitions.PENDING.contains(r.getStatus())).toList();
         if (pending.isEmpty()) {

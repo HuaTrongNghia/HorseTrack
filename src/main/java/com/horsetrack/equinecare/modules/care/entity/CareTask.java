@@ -5,6 +5,7 @@ import com.horsetrack.equinecare.modules.horse.entity.Horse;
 import com.horsetrack.equinecare.modules.horse.entity.Stall;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.DynamicUpdate;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -16,6 +17,8 @@ import java.time.LocalTime;
  */
 @Entity
 @Table(name = "Daily_Tasks")
+// Cập nhật cảnh báo hoặc khẩu phần không ghi đè người và chuồng vừa được bàn giao.
+@DynamicUpdate
 @Getter
 @Setter
 @NoArgsConstructor

@@ -222,6 +222,10 @@ public class TrainingPlanServiceImpl implements TrainingPlanService {
                             .evaluatedAt(eval != null ? eval.getAt() : null)
                             .maxHeartRate(sessionReadingView.maxHeartRate(s))
                             .maxSpeedKmh(sessionReadingView.maxSpeedKmh(s))
+                            .totalDistanceM(s.getTotalDistanceM())
+                            .targetSpeedKmh(s.getTargetSpeedKmh())
+                            .segments(com.horsetrack.equinecare.modules.training.service.SessionDistanceTracking.segments(s, readings.get(s.getSessionId())))
+                            .monitoringStatus(sessionReadingView.monitoringStatus(s, readings.get(s.getSessionId())))
                             .startedAt(s.getStartedAt())
                             .pausedAt(s.getPausedAt())
                             .pausedReason(s.getPausedReason())
@@ -317,6 +321,7 @@ public class TrainingPlanServiceImpl implements TrainingPlanService {
                 .build();
 
         // Ngựa không vừa tập vừa được cho ăn / chăm sóc: việc chăm sóc và bữa ăn của thực đơn đã xếp trước được ưu tiên
+        com.horsetrack.equinecare.modules.training.service.SessionDistanceTracking.initialize(session);
         if (horse != null) {
             scheduleGuard.assertSessionSlotFree(horse.getHorseId(), horse.getHorseName(), request.getSessionDate());
         }

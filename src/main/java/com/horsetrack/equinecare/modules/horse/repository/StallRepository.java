@@ -1,13 +1,21 @@
 package com.horsetrack.equinecare.modules.horse.repository;
 
 import com.horsetrack.equinecare.modules.horse.entity.Stall;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Optional;
+
 @Repository
 public interface StallRepository extends JpaRepository<Stall, Integer> {
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT s FROM Stall s WHERE s.stallId = :stallId")
+    Optional<Stall> findByIdForUpdate(@Param("stallId") Integer stallId);
 
     @Query("SELECT CASE WHEN COUNT(h) > 0 THEN true ELSE false END FROM Horse h WHERE h.stall.stallId = :stallId")
     boolean existsByIdAndHorseIsNotNull(@Param("stallId") Integer stallId);

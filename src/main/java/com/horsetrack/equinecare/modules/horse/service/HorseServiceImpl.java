@@ -28,6 +28,7 @@ import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -138,6 +139,11 @@ public class HorseServiceImpl implements HorseService {
 
     private Horse findHorse(Integer horseId) {
         return horseRepository.findById(horseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ngựa với ID: " + horseId));
+    }
+
+    private Horse findHorseForUpdate(Integer horseId) {
+        return horseRepository.findByIdForUpdate(horseId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ngựa với ID: " + horseId));
     }
 
@@ -443,7 +449,7 @@ public class HorseServiceImpl implements HorseService {
         Horse saved = horseRepository.saveAndFlush(horse);
 
         // Mỗi lần nộp là một hồ sơ chờ Club Manager duyệt
-        registrationRepository.saveAndFlush(HorseRegistration.builder()
+        HorseRegistration registration = registrationRepository.saveAndFlush(HorseRegistration.builder()
                 .horse(saved)
                 .owner(owner)
                 .submittedAt(LocalDateTime.now())
@@ -451,6 +457,7 @@ public class HorseServiceImpl implements HorseService {
                 .firstIssue(trimToNull(request.getNote()))
                 .allowResubmit(false)
                 .build());
+        notifyRegistrationManagers(registration, "Hồ sơ đăng ký ngựa mới");
         // Đọc lại để lấy horse_code và trạng thái hồ sơ do DB tính
         entityManager.refresh(saved);
         return mapToResponseDTO(saved);
@@ -459,7 +466,7 @@ public class HorseServiceImpl implements HorseService {
     @Override
     @Transactional
     public HorseResponseDTO approveHorse(Integer horseId, HorseApprovalRequestDTO request) {
-        Horse horse = findHorse(horseId);
+        Horse horse = findHorseForUpdate(horseId);
         HorseRegistration reg = pendingRegistration(horse);
         if (horse.getStall() != null) {
             throw new IllegalArgumentException("Ngựa này đã được duyệt và cấp chuồng.");
@@ -483,11 +490,11 @@ public class HorseServiceImpl implements HorseService {
             }
         }
 
-        if (!stallRepository.existsById(request.getStallId()) || stallRepository.existsByIdAndHorseIsNotNull(request.getStallId())) {
+        Stall stall = stallRepository.findByIdForUpdate(request.getStallId())
+                .orElseThrow(() -> new IllegalArgumentException("Chuồng không hợp lệ hoặc đã có ngựa."));
+        if (stallRepository.existsByIdAndHorseIsNotNull(stall.getStallId())) {
             throw new IllegalArgumentException("Chuồng không hợp lệ hoặc đã có ngựa.");
         }
-        Stall stall = stallRepository.findById(request.getStallId())
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy chuồng với ID: " + request.getStallId()));
         // F1-05 (BR_18/BR28): chỉ xếp ngựa vào chuồng đã vệ sinh sạch
         if (!"CLEAN".equalsIgnoreCase(stall.getCleanStatus())) {
             throw new IllegalArgumentException("Chuồng " + stall.getStallCode() + " đang ở trạng thái " + stall.getCleanStatus()
@@ -520,7 +527,7 @@ public class HorseServiceImpl implements HorseService {
     @Override
     @Transactional
     public HorseResponseDTO rejectHorse(Integer horseId, HorseRejectRequestDTO request) {
-        Horse horse = findHorse(horseId);
+        Horse horse = findHorseForUpdate(horseId);
         HorseRegistration reg = pendingRegistration(horse);
         if (horse.getStall() != null) {
             throw new IllegalArgumentException("Ngựa đã được cấp chuồng, không thể từ chối hồ sơ.");
@@ -550,7 +557,7 @@ public class HorseServiceImpl implements HorseService {
     @Override
     @Transactional
     public HorseResponseDTO resubmitHorse(Integer horseId, HorseResubmitRequestDTO request) {
-        Horse horse = findHorse(horseId);
+        Horse horse = findHorseForUpdate(horseId);
         User owner = currentUser();
         if (!horse.getOwner().getUserId().equals(owner.getUserId())) {
             throw new AccessDeniedException("Bạn chỉ được nộp lại hồ sơ ngựa của chính mình");
@@ -574,7 +581,7 @@ public class HorseServiceImpl implements HorseService {
         }
         horseRepository.save(horse);
 
-        registrationRepository.saveAndFlush(HorseRegistration.builder()
+        HorseRegistration registration = registrationRepository.saveAndFlush(HorseRegistration.builder()
                 .horse(horse)
                 .owner(owner)
                 .submittedAt(LocalDateTime.now())
@@ -582,8 +589,20 @@ public class HorseServiceImpl implements HorseService {
                 .firstIssue(trimToNull(request.getNote()))
                 .allowResubmit(false)
                 .build());
+        attachmentService.carryForward(latest, registration);
+        notifyRegistrationManagers(registration, "Hồ sơ đăng ký ngựa được nộp lại");
         entityManager.refresh(horse);
         return mapToResponseDTO(horse);
+    }
+
+    private void notifyRegistrationManagers(HorseRegistration registration, String title) {
+        entityManager.refresh(registration);
+        Horse horse = registration.getHorse();
+        String message = "Hồ sơ " + registration.getRegistrationCode() + " của ngựa " + horse.getHorseName()
+                + " (chủ ngựa: " + registration.getOwner().getFullName() + ") đang chờ duyệt.";
+        String link = String.format(Locale.ROOT, "/manager/registrations/REG-%04d", horse.getHorseId());
+        appNotifications.pushAll(userRepository.findByRoleNameInAndIsActiveTrue(List.of("Club Manager")),
+                "HORSE_REGISTRATION", title, message, link);
     }
 
     @Override

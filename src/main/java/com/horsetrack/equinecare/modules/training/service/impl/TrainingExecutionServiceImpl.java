@@ -2,12 +2,14 @@ package com.horsetrack.equinecare.modules.training.service.impl;
 
 import com.horsetrack.equinecare.modules.auth.entity.User;
 import com.horsetrack.equinecare.modules.auth.repository.UserRepository;
+import com.horsetrack.equinecare.modules.notification.service.AppNotificationService;
 import com.horsetrack.equinecare.modules.training.dto.SessionExecuteRequestDTO;
 import com.horsetrack.equinecare.modules.training.dto.TrainerScheduleDTO;
 import com.horsetrack.equinecare.modules.training.entity.TrainingPlan;
 import com.horsetrack.equinecare.modules.training.entity.TrainingSession;
 import com.horsetrack.equinecare.modules.training.repository.TrainingPlanRepository;
 import com.horsetrack.equinecare.modules.training.repository.TrainingSessionRepository;
+import com.horsetrack.equinecare.modules.training.service.SessionDistanceTracking;
 import com.horsetrack.equinecare.modules.training.service.TrainingExecutionService;
 import com.horsetrack.equinecare.modules.training.service.TrainingPlanActivator;
 import lombok.RequiredArgsConstructor;
@@ -37,6 +39,7 @@ public class TrainingExecutionServiceImpl implements TrainingExecutionService {
     private final com.horsetrack.equinecare.modules.training.service.SessionReadingView sessionReadingView;
     private final com.horsetrack.equinecare.modules.training.service.TrainingPlanLifecycle planLifecycle;
     private final com.horsetrack.equinecare.modules.training.service.SessionVetLink sessionVetLink;
+    private final AppNotificationService appNotifications;
 
     private User getLoggedInUser() {
         String username = SecurityContextHolder.getContext().getAuthentication().getName();
@@ -106,6 +109,10 @@ public class TrainingExecutionServiceImpl implements TrainingExecutionService {
                     .notes(com.horsetrack.equinecare.modules.training.service.SessionEvaluationHelper.removeEvaluation(session.getNotes()))
                     .maxHeartRate(sessionReadingView.maxHeartRate(session))
                     .maxSpeedKmh(sessionReadingView.maxSpeedKmh(session))
+                    .totalDistanceM(session.getTotalDistanceM())
+                    .targetSpeedKmh(session.getTargetSpeedKmh())
+                    .segments(SessionDistanceTracking.segments(session, readings.get(session.getSessionId())))
+                    .monitoringStatus(sessionReadingView.monitoringStatus(session, readings.get(session.getSessionId())))
                     .startedAt(session.getStartedAt())
                     .pausedAt(session.getPausedAt())
                     .pausedReason(session.getPausedReason())
@@ -120,7 +127,7 @@ public class TrainingExecutionServiceImpl implements TrainingExecutionService {
     @Transactional
     public void executeSession(Integer sessionId, SessionExecuteRequestDTO request) {
         User user = getLoggedInUser();
-        TrainingSession session = trainingSessionRepository.findById(sessionId)
+        TrainingSession session = trainingSessionRepository.findByIdForUpdate(sessionId)
                 .orElseThrow(() -> new RuntimeException("Session not found"));
 
         boolean isAssigned = session.getAssignedTo() != null && session.getAssignedTo().getUserId().equals(user.getUserId());
@@ -167,6 +174,10 @@ public class TrainingExecutionServiceImpl implements TrainingExecutionService {
         }
 
         if ("COMPLETED".equalsIgnoreCase(request.getStatus())) {
+            if (session.getTotalDistanceM() != null) {
+                var readings = sessionReadingView.load(List.of(session)).getOrDefault(sessionId, List.of());
+                SessionDistanceTracking.assertCompletable(session, readings);
+            }
             // Phòng khi tác vụ định kỳ chưa kịp chạy: giáo án đủ điều kiện thì kích hoạt trước khi ghi nhận kết quả
             planActivator.tryActivate(session.getTrainingPlan(), LocalDate.now());
             TrainingPlan plan = session.getTrainingPlan();
@@ -185,13 +196,16 @@ public class TrainingExecutionServiceImpl implements TrainingExecutionService {
 
         // QA C1: hủy một buổi tập không tạm dừng cả giáo án; hết buổi chưa kết thúc (và đã có buổi hoàn thành) thì giáo án COMPLETED
         planLifecycle.completeIfFinished(session.getTrainingPlan());
+        if ("COMPLETED".equals(session.getStatus())) {
+            notifyOwner(session, "TRAINING_SESSION_COMPLETED", "Buổi tập đã hoàn thành", "đã hoàn thành.");
+        }
     }
 
     @Override
     @Transactional
     public com.horsetrack.equinecare.modules.training.dto.SessionStopResultDTO stopSession(Integer sessionId, com.horsetrack.equinecare.modules.training.dto.SessionStopRequestDTO request) {
         User user = getLoggedInUser();
-        TrainingSession session = trainingSessionRepository.findById(sessionId)
+        TrainingSession session = trainingSessionRepository.findByIdForUpdate(sessionId)
                 .orElseThrow(() -> new com.horsetrack.equinecare.common.exception.ResourceNotFoundException("Không tìm thấy buổi tập với ID: " + sessionId));
         TrainingPlan plan = session.getTrainingPlan();
         com.horsetrack.equinecare.modules.horse.entity.Horse horse = plan != null ? plan.getHorse() : null;
@@ -251,7 +265,7 @@ public class TrainingExecutionServiceImpl implements TrainingExecutionService {
     @Transactional
     public String confirmSession(Integer sessionId) {
         User user = getLoggedInUser();
-        TrainingSession session = trainingSessionRepository.findById(sessionId)
+        TrainingSession session = trainingSessionRepository.findByIdForUpdate(sessionId)
                 .orElseThrow(() -> new com.horsetrack.equinecare.common.exception.ResourceNotFoundException("Không tìm thấy buổi tập với ID: " + sessionId));
 
         if (session.getAssignedTo() == null || !session.getAssignedTo().getUserId().equals(user.getUserId())) {
@@ -283,7 +297,7 @@ public class TrainingExecutionServiceImpl implements TrainingExecutionService {
     @Transactional
     public void evaluateSession(Integer sessionId, com.horsetrack.equinecare.modules.training.dto.SessionEvaluateRequestDTO request) {
         User user = getLoggedInUser();
-        TrainingSession session = trainingSessionRepository.findById(sessionId)
+        TrainingSession session = trainingSessionRepository.findByIdForUpdate(sessionId)
                 .orElseThrow(() -> new com.horsetrack.equinecare.common.exception.ResourceNotFoundException("Không tìm thấy buổi tập với ID: " + sessionId));
 
         // QA H1: Trainer chỉ đánh giá buổi tập của ngựa được phân công cho mình (Club Manager không giới hạn)
@@ -306,5 +320,19 @@ public class TrainingExecutionServiceImpl implements TrainingExecutionService {
 
         session.setNotes(updatedNotes);
         trainingSessionRepository.save(session);
+        String evaluation = "đã được đánh giá. Điểm " + request.getScore() + "/10"
+                + (request.getComment() == null || request.getComment().isBlank() ? "." : ". Nhận xét: " + request.getComment().trim());
+        notifyOwner(session, "TRAINING_SESSION_EVALUATED", "Buổi tập đã được đánh giá", evaluation);
+    }
+
+    private void notifyOwner(TrainingSession session, String purpose, String title, String result) {
+        TrainingPlan plan = session.getTrainingPlan();
+        if (plan == null || plan.getHorse() == null) {
+            return;
+        }
+        var horse = plan.getHorse();
+        appNotifications.push(horse.getOwner(), purpose, title,
+                "Buổi tập #" + session.getSessionId() + " của ngựa " + horse.getHorseName() + " " + result,
+                "/owner/horses/" + horse.getHorseId());
     }
 }

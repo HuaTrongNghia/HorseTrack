@@ -19,4 +19,8 @@ public class SessionReadingDTO {
     private LocalDateTime recordedAt;
     private Integer heartRate;
     private BigDecimal speedKmh;
+    private Integer segmentNo;
+    private BigDecimal segmentStartM;
+    private BigDecimal segmentEndM;
+    private Boolean thresholdExceeded;
 }

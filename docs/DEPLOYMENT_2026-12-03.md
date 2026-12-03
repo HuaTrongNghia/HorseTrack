@@ -31,4 +31,24 @@
 
 ## Trạng thái triển khai
 
-Chưa push/deploy tại thời điểm ghi nhận này: đang chờ người dùng hoàn tất đăng nhập GitHub bằng device flow. Cần kiểm tra repo có runner self-hosted phù hợp và Secrets bắt buộc trước khi push nhánh deploy-be; không triển khai nhầm origin cũ `HuaTrongNghia/HorseTrack`.
+Đã push cấu hình lên `HuaTrongNghia/SWP391_B3W_3/deploy-be`, commit `47af3cba12906ca8a23f63557d78af54b957580c`.
+
+Repo mới chưa có runner/Secrets. Sau khi người dùng cho phép dùng hạ tầng repo cũ, đã tạo nhánh orchestration riêng `codex/deploy-be-domain-20261203-b343c675` trong `HuaTrongNghia/HorseTrack`, commit workflow `602956a54984757d53c62cc0d766940879677d84`. Checkout trong workflow khóa vào đúng repo mới và commit nguồn `47af3cb`; đã kiểm tra SHA trước khi build. Không đổi main/deploy của repo cũ, không sao chép giá trị Secrets ra repo mới.
+
+Workflow triển khai đã kết thúc **success**:
+https://github.com/HuaTrongNghia/HorseTrack/actions/runs/47090335487
+
+Run bị chờ runner trong repo mới (`47089754014`) đã được hủy để tránh triển khai trùng về sau.
+
+## Kiểm chứng production sau triển khai
+
+- API: `http://103.245.237.252:8080`.
+- OPTIONS `/api/v1/auth/login` từ `https://horsetrack-b3w.vercel.app`: HTTP 200, `Access-Control-Allow-Origin` đúng origin mới, không có slash cuối.
+- Cùng preflight từ `http://localhost:5173` và `https://horse-track-fe.vercel.app`: HTTP 200, giữ origin cũ.
+- OpenAPI production có cả `/api/v1/horses/{id}/photo` và `/api/v1/medical/incident-routing/{horseId}` của BE mới.
+- GET `/api/v1/payments/vnpay/return` không có dữ liệu giao dịch: HTTP 302 về `https://horsetrack-b3w.vercel.app/owner/invoices?status=INVALID`.
+- GET `/api/v1/auth/confirm-account` không có token: HTTP 302 về `https://horsetrack-b3w.vercel.app/login?confirmed=false&message=...`.
+- Các phép thử redirect trên dùng yêu cầu thiếu token/thông tin giao dịch; không xác nhận tài khoản thực, không thực hiện thanh toán thực hoặc gửi email thử.
+- `STAFF_CONFIRM_URL` được chuẩn hóa trong bước cấp env cho container bằng script đã kiểm tra, giữ nguyên suffix của giá trị Secrets. Không tạo tài khoản/email thật chỉ để đọc lại đường dẫn đó.
+
+Token GitHub người dùng cấp chỉ dùng cho đợt triển khai; file credential tạm mã hóa trên máy được xóa sau khi hoàn tất. Người dùng nên thu hồi token đã gửi trong chat.

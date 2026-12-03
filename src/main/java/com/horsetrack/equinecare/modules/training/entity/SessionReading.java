@@ -39,4 +39,16 @@ public class SessionReading {
 
     @Column(name = "speed_kmh", nullable = false, precision = 5, scale = 2)
     private BigDecimal speedKmh;
+
+    @Column(name = "segment_no")
+    private Integer segmentNo;
+
+    @Column(name = "segment_start_m", precision = 10, scale = 2)
+    private BigDecimal segmentStartM;
+
+    @Column(name = "segment_end_m", precision = 10, scale = 2)
+    private BigDecimal segmentEndM;
+
+    @Column(name = "threshold_exceeded")
+    private Boolean thresholdExceeded;
 }

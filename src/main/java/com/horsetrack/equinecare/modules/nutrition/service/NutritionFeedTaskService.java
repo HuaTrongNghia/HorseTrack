@@ -10,6 +10,7 @@ import com.horsetrack.equinecare.modules.nutrition.entity.NutritionPlan;
 import com.horsetrack.equinecare.modules.nutrition.entity.NutritionPlanDetail;
 import com.horsetrack.equinecare.modules.nutrition.repository.NutritionPlanRepository;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -90,7 +91,9 @@ public class NutritionFeedTaskService {
     @Transactional
     public int generateForDate(LocalDate date) {
         int n = 0;
-        for (NutritionPlan p : planRepository.findByStatusOrderByCreatedDateDesc("ACTIVE")) {
+        List<NutritionPlan> active = planRepository.findByStatusOrderByCreatedDateDesc("ACTIVE").stream()
+                .sorted(Comparator.comparing(p -> p.getHorse().getHorseId())).toList();
+        for (NutritionPlan p : active) {
             if (!date.isBefore(p.getStartDate()) && !date.isAfter(p.getEndDate())) {
                 n += generateForPlan(p, date, false);
             }
@@ -112,6 +115,8 @@ public class NutritionFeedTaskService {
             return 0;
         }
         Horse horse = plan.getHorse();
+        // Khóa trước khi đọc chuồng để việc vừa tạo cũng được bàn giao khi chuyển chuồng đồng thời.
+        entityManager.refresh(horse, LockModeType.PESSIMISTIC_WRITE);
         if (horse.getStall() == null) {
             return 0;
         }
