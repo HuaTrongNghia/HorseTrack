@@ -19,11 +19,9 @@ public class TrainingPlanPhaseDTO {
     // Response: thứ tự giai đoạn (request bỏ qua, đánh số theo thứ tự gửi lên)
     private Integer phaseNo;
 
-    @NotBlank(message = "Tên giai đoạn (name) là bắt buộc")
     @Size(max = 100, message = "Tên giai đoạn tối đa 100 ký tự")
     private String name;
 
-    @NotNull(message = "Số tuần của giai đoạn (weeks) là bắt buộc")
     @Min(value = 1, message = "Giai đoạn tối thiểu 1 tuần") @Max(value = 52, message = "Giai đoạn tối đa 52 tuần")
     private Integer weeks;
 

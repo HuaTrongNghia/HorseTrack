@@ -101,8 +101,14 @@ public class StaffAccountService {
     public EmailService.Delivery sendAccountEmail(CreatedStaff created) {
         User u = created.user();
         String link = confirmUrl + (confirmUrl.contains("?") ? "&" : "?") + "token=" + URLEncoder.encode(created.rawToken(), StandardCharsets.UTF_8);
-        return emailService.await(emailService.sendStaffAccount(u.getEmail(), u.getFullName(), u.getRoleName(), u.getUsername(), u.getEmail(),
-                created.rawPassword(), link, confirmTtlHours));
+        var sending = emailService.sendStaffAccount(u.getEmail(), u.getFullName(), u.getRoleName(), u.getUsername(), u.getEmail(),
+                created.rawPassword(), link, confirmTtlHours);
+        sending.whenComplete((ignored, error) -> {
+            if (error != null) {
+                notifyStaffEmailFailed(u.getEmail(), "Máy chủ thư từ chối địa chỉ này hoặc gửi bị lỗi.");
+            }
+        });
+        return emailService.await(sending);
     }
 
     /** Thông báo cho Club Manager theo kết quả gửi email tài khoản nhân viên */

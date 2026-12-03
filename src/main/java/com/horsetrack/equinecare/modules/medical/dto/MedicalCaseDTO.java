@@ -12,6 +12,8 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 @Builder
 public class MedicalCaseDTO {
+    private String recipientRole;
+    private Integer trainingSessionId;
     private String caseId;       // Mã ca do DB sinh (VD: C-0001); dùng làm caseId khi gọi /cases/action
     private Integer id;          // ID số của ca (case_id)
     private Integer horseId;

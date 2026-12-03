@@ -80,9 +80,6 @@ public class UserController {
         }
         var created = staffAccountService.resend(id);
         var delivery = staffAccountService.sendAccountEmail(created);
-        if (delivery == com.horsetrack.equinecare.modules.notification.service.EmailService.Delivery.FAILED) {
-            staffAccountService.notifyStaffEmailFailed(created.user().getEmail(), "Máy chủ thư từ chối địa chỉ này hoặc gửi bị lỗi.");
-        }
         String message = staffAccountService.emailResultMessage(delivery, created.user().getEmail(),
                 "Đã tạo liên kết xác nhận và mật khẩu tạm mới.");
         return ResponseEntity.ok(ApiResponse.ok(message, null));
@@ -97,9 +94,6 @@ public class UserController {
                                                          @jakarta.validation.Valid @RequestBody com.horsetrack.equinecare.modules.auth.dto.ChangeStaffEmailDTO request) {
         var created = staffAccountService.changeEmail(id, request.getEmail());
         var delivery = staffAccountService.sendAccountEmail(created);
-        if (delivery == com.horsetrack.equinecare.modules.notification.service.EmailService.Delivery.FAILED) {
-            staffAccountService.notifyStaffEmailFailed(created.user().getEmail(), "Máy chủ thư từ chối địa chỉ này hoặc gửi bị lỗi.");
-        }
         return ResponseEntity.ok(ApiResponse.ok(staffAccountService.emailResultMessage(delivery, created.user().getEmail(),
                 "Đã đổi email và tạo liên kết xác nhận mới."), null));
     }

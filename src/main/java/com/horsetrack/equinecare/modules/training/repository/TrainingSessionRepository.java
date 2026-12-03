@@ -9,6 +9,9 @@ import java.util.List;
 
 @Repository
 public interface TrainingSessionRepository extends JpaRepository<TrainingSession, Integer> {
+    List<TrainingSession> findByTrainingPlan_Horse_HorseIdAndStatusInOrderBySessionIdDesc(
+            Integer horseId, java.util.Collection<String> statuses);
+
     long countBySessionDateBetween(LocalDateTime startOfDay, LocalDateTime endOfDay);
 
     long countByTrainingPlan_Horse_AssignedTrainer_UserIdAndSessionDateBetween(Integer trainerId, LocalDateTime startOfDay, LocalDateTime endOfDay);

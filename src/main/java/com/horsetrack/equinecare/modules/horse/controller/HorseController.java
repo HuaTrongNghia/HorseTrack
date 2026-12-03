@@ -22,12 +22,15 @@ public class HorseController {
     private final HorseService horseService;
     private final TrainingPlanService trainingPlanService;
     private final com.horsetrack.equinecare.modules.horse.service.HorseCleanupService horseCleanupService;
+    private final com.horsetrack.equinecare.modules.horse.service.HorsePhotoService photoService;
 
     public HorseController(HorseService horseService, TrainingPlanService trainingPlanService,
-                           com.horsetrack.equinecare.modules.horse.service.HorseCleanupService horseCleanupService) {
+                           com.horsetrack.equinecare.modules.horse.service.HorseCleanupService horseCleanupService,
+                           com.horsetrack.equinecare.modules.horse.service.HorsePhotoService photoService) {
         this.horseService = horseService;
         this.trainingPlanService = trainingPlanService;
         this.horseCleanupService = horseCleanupService;
+        this.photoService = photoService;
     }
 
     @PostMapping("/register")
@@ -37,6 +40,21 @@ public class HorseController {
         HorseResponseDTO response = horseService.registerHorse(request);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.ok("Horse registered successfully", response));
+    }
+
+    @PostMapping(value = "/register", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAnyAuthority('Horse Owner', 'Club Manager')")
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
+    @Operation(summary = "Đăng ký ngựa kèm ảnh tùy chọn", description = "Part registration: application/json theo DTO cũ. Part photo: JPG/PNG tùy chọn. Ảnh không hợp lệ thì hủy toàn bộ lần đăng ký.")
+    public ResponseEntity<ApiResponse<HorseResponseDTO>> registerWithPhoto(
+            @Valid @RequestPart("registration") HorseRegistrationRequestDTO request,
+            @RequestPart(value = "photo", required = false) org.springframework.web.multipart.MultipartFile photo) {
+        HorseResponseDTO response = horseService.registerHorse(request);
+        if (photo != null && !photo.isEmpty()) {
+            var info = photoService.upload(response.getHorseId(), photo);
+            response.setPhotoUrl(info.photoUrl());
+        }
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok("Đã đăng ký ngựa", response));
     }
 
     @GetMapping("/my-horses/{ownerId}")

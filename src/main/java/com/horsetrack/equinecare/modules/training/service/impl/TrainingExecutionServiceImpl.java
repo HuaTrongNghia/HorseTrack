@@ -220,7 +220,8 @@ public class TrainingExecutionServiceImpl implements TrainingExecutionService {
                     .reportedBy(user)
                     .caseType("Vượt ngưỡng trong buổi tập")
                     .description("Buổi tập #" + session.getSessionId() + " (" + session.getActivityType() + ", " + session.getSessionDate() + ")"
-                            + (readings.isEmpty() ? "" : " - " + readings) + ". " + reason)
+                            + (readings.isEmpty() ? "" : " - " + readings) + ". " + reason
+                            + (session.getNotes() == null ? "" : " | Nhật ký phiên: " + session.getNotes()))
                     .severity(request.getSeverity() == null ? "HIGH" : request.getSeverity())
                     .source("SESSION_STOP")
                     .trainingDayId(session.getSessionId())

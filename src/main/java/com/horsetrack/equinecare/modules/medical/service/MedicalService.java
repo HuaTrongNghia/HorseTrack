@@ -50,6 +50,36 @@ public class MedicalService {
     private final com.horsetrack.equinecare.modules.training.service.SessionIncidentHandler incidentHandler;
     private final HorseConditionNotifier conditionNotifier;
     private final VetCaseAlert vetCaseAlert;
+    private final com.horsetrack.equinecare.modules.training.repository.TrainingSessionRepository sessionRepository;
+    private final com.horsetrack.equinecare.modules.notification.service.AppNotificationService appNotifications;
+
+    @Transactional(readOnly = true)
+    public com.horsetrack.equinecare.modules.medical.dto.IncidentRoutingDTO getIncidentRouting(Integer horseId) {
+        User reporter = currentUser();
+        Horse horse = horseRepository.findById(horseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ngựa với ID: " + horseId));
+        checkReportAccess(horse, reporter);
+        var session = "Groom".equals(reporter.getRoleName()) ? currentSession(horseId) : null;
+        return new com.horsetrack.equinecare.modules.medical.dto.IncidentRoutingDTO(horseId,
+                session == null ? "Veterinarian" : "Trainer", session == null ? null : session.getSessionId(),
+                session == null ? "Gửi cho bác sĩ thú y" : "Gửi cho HLV trưởng");
+    }
+
+    private com.horsetrack.equinecare.modules.training.entity.TrainingSession currentSession(Integer horseId) {
+        return sessionRepository.findByTrainingPlan_Horse_HorseIdAndStatusInOrderBySessionIdDesc(horseId,
+                List.of("IN_PROGRESS", "PAUSED_PENDING_TRAINER")).stream().findFirst().orElse(null);
+    }
+
+    private void checkReportAccess(Horse horse, User reporter) {
+        horseAccessGuard.checkAssigned(horse);
+        if ("Groom".equals(reporter.getRoleName())) {
+            String horseZone = horse.getStall() != null ? horse.getStall().getBarnZone() : null;
+            String groomZone = groomProfileRepository.findById(reporter.getUserId()).map(GroomProfile::getAssignedBarnZone).orElse(null);
+            if (horseZone == null || groomZone == null || !horseZone.trim().equalsIgnoreCase(groomZone.trim())) {
+                throw new AccessDeniedException("Bạn chỉ báo sự cố được cho ngựa thuộc khu mình phụ trách.");
+            }
+        }
+    }
 
     private boolean isCurrentUserVeterinarian() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
@@ -126,15 +156,12 @@ public class MedicalService {
         Horse horse = horseRepository.findById(dto.getHorseId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ngựa với ID: " + dto.getHorseId()));
 
-        // Trainer chỉ báo sự cố cho ngựa được phân công cho mình
-        horseAccessGuard.checkAssigned(horse);
+        checkReportAccess(horse, reporter);
         boolean isGroom = "Groom".equals(reporter.getRoleName());
         if (isGroom) {
-            String horseZone = horse.getStall() != null ? horse.getStall().getBarnZone() : null;
-            String groomZone = groomProfileRepository.findById(reporter.getUserId()).map(GroomProfile::getAssignedBarnZone).orElse(null);
-            if (horseZone == null || groomZone == null || !horseZone.trim().equalsIgnoreCase(groomZone.trim())) {
-                throw new AccessDeniedException("Bạn chỉ báo sự cố được cho ngựa thuộc khu mình phụ trách (khu của bạn: "
-                        + (groomZone == null ? "chưa có" : groomZone) + ").");
+            var session = currentSession(horse.getHorseId());
+            if (session != null) {
+                return reportToTrainer(horse, reporter, session, dto);
             }
         }
 
@@ -154,6 +181,33 @@ public class MedicalService {
         log.info("Ca khám mới {} cho ngựa {} do {} báo", saved.getCaseCode(), horse.getHorseName(), reporter.getUsername());
         vetCaseAlert.newCase(saved);
         return toCaseDTO(saved);
+    }
+
+    private MedicalCaseDTO reportToTrainer(Horse horse, User reporter,
+            com.horsetrack.equinecare.modules.training.entity.TrainingSession session, CaseReportRequestDTO dto) {
+        User trainer = horse.getAssignedTrainer() != null ? horse.getAssignedTrainer() : session.getTrainingPlan().getHeadTrainer();
+        if (trainer == null || Boolean.FALSE.equals(trainer.getIsActive())) {
+            throw new IllegalArgumentException("Phiên tập chưa có HLV đang hoạt động phụ trách. Liên hệ Quản lý CLB.");
+        }
+        String severity = StringUtils.hasText(dto.getSeverity()) ? dto.getSeverity().toUpperCase(java.util.Locale.ROOT) : "MEDIUM";
+        String detail = "Groom " + reporter.getFullName() + " báo " + dto.getCaseType().trim()
+                + " [" + severity + "]: " + dto.getDescription().trim();
+        session.setStatus("PAUSED_PENDING_TRAINER");
+        if (session.getPausedAt() == null) session.setPausedAt(LocalDateTime.now());
+        String reason = StringUtils.hasText(session.getPausedReason()) ? session.getPausedReason() + " | " + detail : detail;
+        session.setPausedReason(reason.substring(0, Math.min(reason.length(), 500)));
+        String notes = StringUtils.hasText(session.getNotes()) ? session.getNotes() + " | " + detail : detail;
+        session.setNotes(notes.length() > 4000 ? notes.substring(notes.length() - 4000) : notes);
+        sessionRepository.saveAndFlush(session);
+        appNotifications.push(trainer, "TRAINING_INCIDENT", "Sự cố trong phiên tập của " + horse.getHorseName(),
+                detail, "/trainer/sessions/" + session.getSessionId());
+        auditTrail.record("REPORT_TRAINING_INCIDENT", "training_sessions", null,
+                "session_id=" + session.getSessionId() + " | chờ HLV quyết định | " + detail);
+        return MedicalCaseDTO.builder().horseId(horse.getHorseId()).horseName(horse.getHorseName())
+                .recipientRole("Trainer").trainingSessionId(session.getSessionId()).source("GROOM_REPORT")
+                .status("PAUSED_PENDING_TRAINER").issueType(dto.getCaseType().trim()).severity(severity)
+                .description(dto.getDescription().trim()).reportedById(reporter.getUserId())
+                .reportedByName(reporter.getFullName()).createdAt(LocalDateTime.now()).build();
     }
 
     /** Bác sĩ ghi nhận kết quả khám và hướng xử lý: ca chuyển sang MONITORING, gán cho bác sĩ đang đăng nhập. */
@@ -221,6 +275,8 @@ public class MedicalService {
 
     private MedicalCaseDTO toCaseDTO(VetCase c) {
         return MedicalCaseDTO.builder()
+                .recipientRole("Veterinarian")
+                .trainingSessionId(c.getTrainingDayId())
                 .caseId(c.getCaseCode())
                 .id(c.getCaseId())
                 .horseId(c.getHorse().getHorseId())

@@ -65,11 +65,20 @@ public class MedicalController {
     // API 4: Groom / Trainer báo sự cố sức khỏe của ngựa -> ca mới (NEW) trong hộp thư của bác sĩ
     @PostMapping("/cases")
     @PreAuthorize("hasAnyAuthority('Groom', 'Trainer')")
-    @Operation(summary = "Báo sự cố sức khỏe", description = "Groom hoặc HLV gửi ca mới (NEW) vào hộp thư của bác sĩ.")
+    @Operation(summary = "Báo sự cố sức khỏe", description = "Groom báo khi ngựa đang tập/tạm dừng: tạm dừng và gửi HLV quyết định. Ngoài phiên: tạo ca bác sĩ. BE tự xác định nơi nhận tại lúc gửi.")
     public ResponseEntity<ApiResponse<MedicalCaseDTO>> reportCase(@Valid @RequestBody CaseReportRequestDTO dto) {
         MedicalCaseDTO created = medicalService.reportCase(dto);
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.ok("Đã gửi ca " + created.getCaseId() + " cho Bác sĩ thú y", created));
+                .body(ApiResponse.ok("Trainer".equals(created.getRecipientRole())
+                        ? "Đã tạm dừng phiên và gửi sự cố cho HLV trưởng quyết định"
+                        : "Đã gửi ca " + created.getCaseId() + " cho Bác sĩ thú y", created));
+    }
+
+    @GetMapping("/incident-routing/{horseId}")
+    @PreAuthorize("hasAnyAuthority('Groom', 'Trainer')")
+    @Operation(summary = "Nơi nhận báo cáo sự cố", description = "FE dùng recipientRole và submitLabel để hiển thị nút gửi. POST /cases vẫn kiểm tra lại trạng thái mới nhất.")
+    public ResponseEntity<ApiResponse<com.horsetrack.equinecare.modules.medical.dto.IncidentRoutingDTO>> incidentRouting(@PathVariable Integer horseId) {
+        return ResponseEntity.ok(ApiResponse.ok("Nơi nhận báo cáo sự cố", medicalService.getIncidentRouting(horseId)));
     }
 
     // API 5: Bác sĩ ghi nhận kết quả khám và hướng xử lý (ca chuyển sang MONITORING).

@@ -87,9 +87,6 @@ public class AuthController {
         // Email gửi ở nền; chờ tối đa app.mail.wait-seconds để báo kết quả, quá hạn thì vẫn tiếp tục gửi
         String email = created.user().getEmail();
         EmailService.Delivery delivery = staffAccountService.sendAccountEmail(created);
-        if (delivery == EmailService.Delivery.FAILED) {
-            staffAccountService.notifyStaffEmailFailed(email, "Máy chủ thư từ chối địa chỉ này hoặc gửi bị lỗi.");
-        }
         String message = staffAccountService.emailResultMessage(delivery, email,
                 "Tạo tài khoản nhân viên thành công! Nhân viên cần nhấn \"Xác nhận tài khoản\" trong email trước khi đăng nhập / được phân công.");
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(message, null));

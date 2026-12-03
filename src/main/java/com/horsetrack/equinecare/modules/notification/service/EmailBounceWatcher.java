@@ -68,29 +68,18 @@ public class EmailBounceWatcher {
                 inbox.open(Folder.READ_WRITE);
                 boolean delete = false;
                 try {
-                    int count = inbox.getMessageCount();
-                    if (count > 0) {
-                        int start = Math.max(1, count - 49);
-                        for (Message message : inbox.getMessages(start, count)) {
-                            if (message.isSet(Flags.Flag.SEEN) || !isBounce(message)) {
-                                continue;
-                            }
-                            String body = dump(message, 0);
-                            String subject = message.getSubject() == null ? "Thư trả về" : message.getSubject();
-                            List<String> recipients = recipients(body);
-                            if (recipients.isEmpty()) {
-                                message.setFlag(Flags.Flag.SEEN, true);
-                                continue;
-                            }
-                            boolean staff = staffMail(subject, body);
-                            for (String email : recipients) {
-                                staffAccountService.recordBouncedStaffEmail(email, subject,
-                                        "Máy chủ thư trả lại: địa chỉ không tồn tại hoặc không nhận thư.", staff);
-                            }
-                            message.setFlag(Flags.Flag.DELETED, true);
-                            delete = true;
-                        }
-                    }
+                    var candidates = inbox.search(new jakarta.mail.search.AndTerm(
+                            new jakarta.mail.search.FlagTerm(new Flags(Flags.Flag.DELETED), false),
+                            new jakarta.mail.search.OrTerm(new jakarta.mail.search.SearchTerm[]{
+                                    new jakarta.mail.search.FromStringTerm("mailer-daemon"),
+                                    new jakarta.mail.search.FromStringTerm("postmaster"),
+                                    new jakarta.mail.search.SubjectTerm("delivery status"),
+                                    new jakarta.mail.search.SubjectTerm("undeliver"),
+                                    new jakarta.mail.search.SubjectTerm("delivery incomplete"),
+                                    new jakarta.mail.search.SubjectTerm("returned mail"),
+                                    new jakarta.mail.search.SubjectTerm("mail delivery failed")
+                            })));
+                    delete = processBounces(candidates) > 0;
                 } finally {
                     inbox.close(delete);
                 }
@@ -98,6 +87,32 @@ public class EmailBounceWatcher {
         } catch (Exception ex) {
             log.warn("Không đọc được thư trả về trong hộp thư hệ thống: {}", ex.getMessage());
         }
+    }
+
+    int processBounces(Message[] candidates) {
+        int processed = 0;
+        for (Message message : candidates) {
+            try {
+                if (processBounce(message)) processed++;
+            } catch (Exception ex) {
+                log.warn("Không xử lý được một thư trả về, tiếp tục thư kế tiếp: {}", ex.getMessage());
+            }
+        }
+        return processed;
+    }
+
+    boolean processBounce(Message message) throws Exception {
+        if (message.isSet(Flags.Flag.DELETED) || !isBounce(message)) return false;
+        String body = dump(message, 0);
+        String subject = message.getSubject() == null ? "Thư trả về" : message.getSubject();
+        List<String> recipients = recipients(body);
+        if (recipients.isEmpty()) return false;
+        for (String email : recipients) {
+            staffAccountService.recordBouncedStaffEmail(email, subject,
+                    "Máy chủ thư trả lại: địa chỉ không tồn tại hoặc không nhận thư.", staffMail(subject, body));
+        }
+        message.setFlag(Flags.Flag.DELETED, true);
+        return true;
     }
 
     private boolean isBounce(Message message) throws Exception {
@@ -150,14 +165,22 @@ public class EmailBounceWatcher {
 
     private static boolean staffMail(String subject, String body) {
         String text = ((subject == null ? "" : subject) + " " + (body == null ? "" : body)).toLowerCase();
-        return text.contains("tài khoản nhân viên") || text.contains("xác nhận tài khoản");
+        return text.contains("tài khoản nhân viên") || text.contains("xác nhận tài khoản") || text.contains("staff account");
     }
 
     private static String dump(Part part, int depth) throws Exception {
         if (depth > 4) {
             return "";
         }
-        if (part.isMimeType("text/*") || part.isMimeType("message/delivery-status")) {
+        if (part.isMimeType("message/delivery-status")) {
+            try (var input = part.getInputStream()) {
+                return new String(input.readNBytes(20000), java.nio.charset.StandardCharsets.UTF_8);
+            }
+        }
+        if (part.isMimeType("message/rfc822")) {
+            return part.getContent() instanceof Part nested ? dump(nested, depth + 1) : "";
+        }
+        if (part.isMimeType("text/*")) {
             Object content = part.getContent();
             String text = content == null ? "" : content.toString();
             return text.length() > 20000 ? text.substring(0, 20000) : text;

@@ -47,10 +47,13 @@ public final class TrainingPlanPhases {
     /** Tạo các giai đoạn từ request; tổng số tuần không vượt thời gian giáo án */
     public static List<TrainingPlanPhase> build(TrainingPlan plan, List<TrainingPlanPhaseDTO> phases) {
         if (phases == null || phases.size() != 1) {
-            throw new IllegalArgumentException("Mỗi giáo án chỉ gồm đúng 1 giai đoạn. Hết giai đoạn này hãy kết thúc giáo án, rồi lập giáo án mới cho giai đoạn tiếp theo.");
+            throw new IllegalArgumentException("Mỗi giáo án cần đúng một bộ thông số huấn luyện.");
         }
         long planDays = ChronoUnit.DAYS.between(plan.getStartDate(), plan.getEndDate()) + 1;
         long planWeeks = (planDays + 6) / 7;
+        if (planDays < 1 || planWeeks > 52) {
+            throw new IllegalArgumentException("Thời gian giáo án phải từ 1 ngày đến 52 tuần.");
+        }
         int totalWeeks = phases.stream().mapToInt(p -> p.getWeeks() == null ? 0 : p.getWeeks()).sum();
         if (totalWeeks > planWeeks) {
             throw new IllegalArgumentException("Tổng số tuần các giai đoạn (" + totalWeeks + ") vượt thời gian giáo án ("
@@ -59,7 +62,12 @@ public final class TrainingPlanPhases {
         List<TrainingPlanPhase> result = new ArrayList<>();
         int no = 1;
         for (TrainingPlanPhaseDTO p : phases) {
-            String intensity = INTENSITY.get(p.getIntensity().trim().toUpperCase());
+            boolean dateBased = p.getWeeks() == null;
+            if (dateBased && (p.getTargetSpeedKmh() == null || p.getTargetSpeedKmh().signum() <= 0
+                    || p.getDistanceM() == null || p.getDistanceM().signum() <= 0)) {
+                throw new IllegalArgumentException("Phải nhập tốc độ mục tiêu (km/h) và quãng đường (m) lớn hơn 0.");
+            }
+            String intensity = intensityOf(p.getIntensity());
             if (intensity == null) {
                 throw new IllegalArgumentException("Cường độ '" + p.getIntensity() + "' không hợp lệ (LOW / MEDIUM / HIGH).");
             }
@@ -67,8 +75,9 @@ public final class TrainingPlanPhases {
             result.add(TrainingPlanPhase.builder()
                     .plan(plan)
                     .phaseNo(no++)
-                    .phaseName(p.getName().trim())
-                    .durationWeeks(p.getWeeks())
+                    .phaseName(StringUtils.hasText(p.getName()) ? p.getName().trim()
+                            : plan.getPlanName().substring(0, Math.min(plan.getPlanName().length(), 100)))
+                    .durationWeeks(dateBased ? (int) planWeeks : p.getWeeks())
                     .intensity(intensity)
                     .distanceM(p.getDistanceM())
                     .targetSpeedKmh(p.getTargetSpeedKmh())

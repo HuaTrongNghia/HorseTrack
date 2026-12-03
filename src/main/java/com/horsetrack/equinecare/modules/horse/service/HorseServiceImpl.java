@@ -57,6 +57,7 @@ public class HorseServiceImpl implements HorseService {
     private final com.horsetrack.equinecare.modules.assignment.service.AssignmentRequestWriter assignmentRequests;
     private final com.horsetrack.equinecare.modules.medical.service.HorseHealthService injuryService;
     private final RegistrationAttachmentService attachmentService;
+    private final HorsePhotoService photoService;
     private final com.horsetrack.equinecare.modules.medical.service.HorseConditionNotifier conditionNotifier;
     private final com.horsetrack.equinecare.modules.notification.service.EmailService emailService;
 
@@ -71,7 +72,8 @@ public class HorseServiceImpl implements HorseService {
                             com.horsetrack.equinecare.modules.medical.service.HorseHealthService injuryService,
                             RegistrationAttachmentService attachmentService,
                             com.horsetrack.equinecare.modules.medical.service.HorseConditionNotifier conditionNotifier,
-                            com.horsetrack.equinecare.modules.notification.service.EmailService emailService) {
+                            com.horsetrack.equinecare.modules.notification.service.EmailService emailService,
+                            HorsePhotoService photoService) {
         this.horseRepository = horseRepository;
         this.userRepository = userRepository;
         this.stallRepository = stallRepository;
@@ -87,6 +89,7 @@ public class HorseServiceImpl implements HorseService {
         this.attachmentService = attachmentService;
         this.conditionNotifier = conditionNotifier;
         this.emailService = emailService;
+        this.photoService = photoService;
     }
 
     private boolean currentUserHasRole(String role) {
@@ -165,6 +168,8 @@ public class HorseServiceImpl implements HorseService {
                 .createdAt(horse.getCreatedAt())
                 .horseCode(horse.getHorseCode())
                 .color(horse.getColor())
+                .photoUrl(photoService.urlIfPresent(horse.getHorseId()))
+                .photoInitial(HorsePhotoService.initial(horse.getHorseName()))
                 .heightCm(horse.getHeightCm() != null ? horse.getHeightCm()
                         : horse.getHeightHands() != null ? horse.getHeightHands().multiply(CM_PER_HAND).setScale(1, java.math.RoundingMode.HALF_UP) : null)
                 .registrationId(latest != null ? latest.getRegistrationId() : null)
@@ -175,7 +180,7 @@ public class HorseServiceImpl implements HorseService {
                 .assignedTrainerName(horse.getAssignedTrainer() != null ? horse.getAssignedTrainer().getFullName() : null)
                 .openPlanName(openPlanName(horse))
                 .canChangeTrainer(horse.getStall() != null && openPlanName(horse) == null)
-                .canDelete(horse.getStall() == null)
+                .canDelete(false)
                 .build();
     }
 

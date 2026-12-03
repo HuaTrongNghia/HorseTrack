@@ -1,0 +1,50 @@
+package com.horsetrack.equinecare.modules.training.service;
+
+import com.horsetrack.equinecare.modules.training.dto.TrainingPlanPhaseDTO;
+import com.horsetrack.equinecare.modules.training.entity.TrainingPlan;
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.*;
+
+class TrainingPlanPhasesTest {
+    private final TrainingPlan plan = TrainingPlan.builder().planName("Tập sức bền")
+            .startDate(LocalDate.of(2027, 1, 1)).endDate(LocalDate.of(2027, 1, 10)).build();
+
+    private TrainingPlanPhaseDTO settings() {
+        return TrainingPlanPhaseDTO.builder().intensity("MEDIUM").trackType("DIRT")
+                .targetSpeedKmh(new BigDecimal("25.50")).distanceM(new BigDecimal("1500")).build();
+    }
+
+    @Test void speedAndDistanceSettingsCoverTheWholePlanWithoutWeeksOrFrequency() {
+        var phases = TrainingPlanPhases.build(plan, List.of(settings()));
+        plan.getPhases().addAll(phases);
+        assertThat(phases.getFirst().getPhaseName()).isEqualTo("Tập sức bền");
+        assertThat(phases.getFirst().getDurationWeeks()).isEqualTo(2);
+        assertThat(phases.getFirst().getSessionsPerWeek()).isNull();
+        assertThat(phases.getFirst().getTargetSpeedKmh()).isEqualByComparingTo("25.50");
+        assertThat(phases.getFirst().getDistanceM()).isEqualByComparingTo("1500");
+        assertThat(TrainingPlanPhases.phaseOn(plan, LocalDate.of(2027, 1, 10))).isPresent();
+        assertThat(TrainingPlanPhases.toDtos(plan).getFirst().getEndDate()).isEqualTo(LocalDate.of(2027, 1, 10));
+    }
+
+    @Test void newSettingsRequirePositiveSpeedAndDistance() {
+        var input = settings();
+        input.setTargetSpeedKmh(BigDecimal.ZERO);
+        assertThatThrownBy(() -> TrainingPlanPhases.build(plan, List.of(input))).isInstanceOf(IllegalArgumentException.class);
+        input.setTargetSpeedKmh(BigDecimal.TEN);
+        input.setDistanceM(null);
+        assertThatThrownBy(() -> TrainingPlanPhases.build(plan, List.of(input))).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test void legacyPhasePayloadRemainsSupported() {
+        var input = settings();
+        input.setName("Giáo án cũ");
+        input.setWeeks(1);
+        input.setSessionsPerWeek(3);
+        assertThat(TrainingPlanPhases.build(plan, List.of(input)).getFirst().getDurationWeeks()).isEqualTo(1);
+    }
+}
