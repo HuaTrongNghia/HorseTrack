@@ -7,6 +7,7 @@ import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Data
 @Builder
@@ -14,17 +15,19 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 public class RaceProposalDTO {
     private Integer proposalId;
+    private Integer replacesEntryId;
     private String proposalCode;
     /**
-     * WAITLISTED, WAITING_TRAINER, TRAINER_REJECTED, TRAINER_EXPIRED, WAITING_VET_EXAM, VET_FAILED, VET_EXPIRED,
+     * WAITLISTED, WAITING_TRAINER, OWNER_REVIEW, OWNER_EXPIRED, TRAINER_REJECTED, TRAINER_EXPIRED, WAITING_VET_EXAM, VET_FAILED, VET_EXPIRED,
      * WAITING_PAYMENT, PAYMENT_EXPIRED, REGISTERED, RESULT_RECORDED, CANCELLED, INELIGIBLE, NO_SLOT
      */
     private String status;
     private String statusLabel;
     /** Đang giữ suất chính thức */
     private Boolean holdingSlot;
-    /** Hạn của chặng hiện tại (chỉ có khi WAITING_TRAINER / WAITING_VET_EXAM / WAITING_PAYMENT) */
+    /** Hạn của chặng hiện tại, bao gồm thời hạn chủ ngựa quyết định khi OWNER_REVIEW */
     private LocalDateTime stageDeadline;
+    private List<OwnerRaceDecisionDTO.Action> ownerDecisionActions;
     /** Vị trí trong hàng chờ, 1 = đứng đầu (chỉ có khi WAITLISTED) */
     private Integer queuePosition;
     private Integer horseId;

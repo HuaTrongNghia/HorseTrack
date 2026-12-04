@@ -27,6 +27,8 @@ public class CompetitionEntry {
 
     public static final String WAITLISTED = "WAITLISTED";
     public static final String WAITING_TRAINER = "WAITING_TRAINER";
+    public static final String OWNER_REVIEW = "OWNER_REVIEW";
+    public static final String OWNER_EXPIRED = "OWNER_EXPIRED";
     public static final String TRAINER_REJECTED = "TRAINER_REJECTED";
     public static final String TRAINER_EXPIRED = "TRAINER_EXPIRED";
     public static final String WAITING_VET_EXAM = "WAITING_VET_EXAM";
@@ -41,12 +43,12 @@ public class CompetitionEntry {
     public static final String NO_SLOT = "NO_SLOT";
 
     /** Đang chiếm suất chính thức */
-    public static final List<String> HOLDING = List.of(WAITING_TRAINER, WAITING_VET_EXAM, WAITING_PAYMENT, REGISTERED, RESULT_RECORDED);
+    public static final List<String> HOLDING = List.of(WAITING_TRAINER, OWNER_REVIEW, WAITING_VET_EXAM, WAITING_PAYMENT, REGISTERED, RESULT_RECORDED);
     /** Còn hiệu lực (giữ chỗ hoặc hàng chờ): mỗi chủ ngựa / mỗi ngựa chỉ có 1 đề xuất như vậy cho mỗi giải */
-    public static final List<String> ACTIVE = List.of(WAITLISTED, WAITING_TRAINER, WAITING_VET_EXAM, WAITING_PAYMENT, REGISTERED);
-    /** Đang chạy 3 chặng (có hạn chặng) */
-    public static final List<String> IN_STAGE = List.of(WAITING_TRAINER, WAITING_VET_EXAM, WAITING_PAYMENT);
-    /** Đã được HLV xác nhận trở đi (áp dụng chặn giáo án cường độ Cao 7 ngày trước giải) */
+    public static final List<String> ACTIVE = List.of(WAITLISTED, WAITING_TRAINER, OWNER_REVIEW, WAITING_VET_EXAM, WAITING_PAYMENT, REGISTERED);
+    /** Đang chạy chặng có hạn */
+    public static final List<String> IN_STAGE = List.of(WAITING_TRAINER, OWNER_REVIEW, WAITING_VET_EXAM, WAITING_PAYMENT);
+    /** Đã chuyển sang chờ khám trở đi (áp dụng chặn giáo án cường độ Cao 7 ngày trước giải) */
     public static final List<String> TRAINER_CONFIRMED = List.of(WAITING_VET_EXAM, WAITING_PAYMENT, REGISTERED);
 
     public static final String COMPLAINT_PENDING = "PENDING";
@@ -57,6 +59,9 @@ public class CompetitionEntry {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "entry_id")
     private Integer entryId;
+
+    @Column(name = "replaces_entry_id")
+    private Integer replacesEntryId;
 
     // Cột tính toán DX-0001, đọc lại sau khi thêm
     @org.hibernate.annotations.Generated

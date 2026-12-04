@@ -20,7 +20,7 @@ class TrainingPlanPhasesTest {
     }
 
     @Test void speedAndDistanceSettingsCoverTheWholePlanWithoutWeeksOrFrequency() {
-        var phases = TrainingPlanPhases.build(plan, List.of(settings()));
+        var phases = TrainingPlanPhases.build(plan, List.of(settings()), 180);
         plan.getPhases().addAll(phases);
         assertThat(phases.getFirst().getPhaseName()).isEqualTo("Tập sức bền");
         assertThat(phases.getFirst().getDurationWeeks()).isEqualTo(2);
@@ -28,16 +28,16 @@ class TrainingPlanPhasesTest {
         assertThat(phases.getFirst().getTargetSpeedKmh()).isEqualByComparingTo("25.50");
         assertThat(phases.getFirst().getDistanceM()).isEqualByComparingTo("1500");
         assertThat(TrainingPlanPhases.phaseOn(plan, LocalDate.of(2027, 1, 10))).isPresent();
-        assertThat(TrainingPlanPhases.toDtos(plan).getFirst().getEndDate()).isEqualTo(LocalDate.of(2027, 1, 10));
+        assertThat(TrainingPlanPhases.toDtos(plan, 180).getFirst().getEndDate()).isEqualTo(LocalDate.of(2027, 1, 10));
     }
 
     @Test void newSettingsRequirePositiveSpeedAndDistance() {
         var input = settings();
         input.setTargetSpeedKmh(BigDecimal.ZERO);
-        assertThatThrownBy(() -> TrainingPlanPhases.build(plan, List.of(input))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> TrainingPlanPhases.build(plan, List.of(input), 180)).isInstanceOf(IllegalArgumentException.class);
         input.setTargetSpeedKmh(BigDecimal.TEN);
         input.setDistanceM(null);
-        assertThatThrownBy(() -> TrainingPlanPhases.build(plan, List.of(input))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> TrainingPlanPhases.build(plan, List.of(input), 180)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test void legacyPhasePayloadRemainsSupported() {
@@ -45,6 +45,23 @@ class TrainingPlanPhasesTest {
         input.setName("Giáo án cũ");
         input.setWeeks(1);
         input.setSessionsPerWeek(3);
-        assertThat(TrainingPlanPhases.build(plan, List.of(input)).getFirst().getDurationWeeks()).isEqualTo(1);
+        assertThat(TrainingPlanPhases.build(plan, List.of(input), 180).getFirst().getDurationWeeks()).isEqualTo(1);
+    }
+
+    @Test void legacyUpperBoundOfFortyIsPreservedWhenResolvingTheMissingLowerBound() {
+        var legacy = TrainingPlanPhases.build(plan, List.of(settings()), 180).getFirst();
+        legacy.setHrLimitBpm(40);
+        plan.getPhases().add(legacy);
+
+        var response = TrainingPlanPhases.toDtos(plan, 180).getFirst();
+        assertThat(response.getMinHeartRate()).isEqualTo(39);
+        assertThat(response.getMaxHeartRate()).isEqualTo(40);
+    }
+
+    @Test void phaseRejectsALowerBoundEqualToItsEffectiveUpperBound() {
+        var input = settings();
+        input.setMinHeartRate(180);
+        assertThatThrownBy(() -> TrainingPlanPhases.build(plan, List.of(input), 180))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 }

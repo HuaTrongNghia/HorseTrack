@@ -15,13 +15,13 @@ public class TournamentCreateDTO {
     @Size(max = 30, message = "Mã giải tối đa 30 ký tự")
     private String code;
 
-    @NotBlank(message = "Tên giải là bắt buộc") @Size(max = 150, message = "Tên giải tối đa 150 ký tự")
+    @NotBlank(message = "Tên giải là bắt buộc")
     private String name;
 
-    @NotBlank(message = "Ban tổ chức là bắt buộc") @Size(max = 150, message = "Ban tổ chức tối đa 150 ký tự")
+    @NotBlank(message = "Ban tổ chức là bắt buộc")
     private String organizer;
 
-    @NotBlank(message = "Địa điểm là bắt buộc") @Size(max = 100, message = "Địa điểm tối đa 100 ký tự")
+    @NotBlank(message = "Địa điểm là bắt buộc")
     private String location;
 
     // Ngày thi >= hôm nay + 5 ngày; hạn đăng ký <= ngày thi - 3 ngày (kiểm tra ở TournamentService)
@@ -55,8 +55,11 @@ public class TournamentCreateDTO {
     @NotEmpty(message = "Phải chọn ít nhất 1 giống ngựa được tham gia")
     private List<@NotBlank(message = "Tên giống không được trống") @Size(max = 60, message = "Tên giống tối đa 60 ký tự") String> allowedBreeds;
 
-    @NotNull(message = "Số suất (slots) là bắt buộc") @Min(value = 1, message = "Số suất tối thiểu 1") @Max(value = 500, message = "Số suất tối đa 500")
+    @NotNull(message = "Số suất (slots) là bắt buộc") @Min(value = 3, message = "Số suất tối thiểu 3") @Max(value = 500, message = "Số suất tối đa 500")
     private Integer slots;
+
+    @Min(value = 3, message = "Số suất tối thiểu (minSlots) phải từ 3") @Max(value = 500, message = "Số suất tối thiểu (minSlots) tối đa 500")
+    private Integer minSlots;
 
     @Valid @NotEmpty(message = "Phải có bảng thưởng (ít nhất 1 hạng có tiền thưởng > 0)")
     private List<PrizeDTO> prizes;

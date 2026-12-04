@@ -49,7 +49,9 @@ public class MedicalRecordServiceImpl implements MedicalRecordService {
         User vet = userRepository.findByUsername(username)
                 .orElseThrow(() -> new RuntimeException("Veterinarian not found"));
 
-        Horse horse = horseRepository.findById(request.getHorseId())
+        boolean ordersLockout = Boolean.TRUE.equals(request.getIsLockoutOrdered());
+        Horse horse = (ordersLockout ? horseRepository.findByIdForUpdate(request.getHorseId())
+                : horseRepository.findById(request.getHorseId()))
                 .orElseThrow(() -> new RuntimeException("Horse not found"));
 
         if (request.getPrescriptionItems() != null) {
@@ -72,7 +74,7 @@ public class MedicalRecordServiceImpl implements MedicalRecordService {
             }
         }
 
-        if (Boolean.TRUE.equals(request.getIsLockoutOrdered())) {
+        if (ordersLockout) {
             // Bác sĩ chỉ định khóa tập => kết luận chấn thương (giá trị hợp lệ theo CHK_Horse_Health)
             horse.setIsLocked(true);
             horse.setHealthStatus("INJURED");
@@ -122,7 +124,7 @@ public class MedicalRecordServiceImpl implements MedicalRecordService {
             prescriptionItemRepository.saveAll(prescriptionItems);
         }
 
-        String extra = Boolean.TRUE.equals(request.getIsLockoutOrdered()) ? "Bác sĩ đã khóa huấn luyện." : null;
+        String extra = ordersLockout ? "Bác sĩ đã khóa huấn luyện." : null;
         if (request.getInjuryMarks() != null && !request.getInjuryMarks().isEmpty()) {
             String parts = request.getInjuryMarks().stream()
                     .map(m -> m.getBodyPartCode() + (m.getSeverityLevel() == null ? "" : " (" + m.getSeverityLevel() + ")"))
@@ -184,14 +186,18 @@ public class MedicalRecordServiceImpl implements MedicalRecordService {
     public void confirmRecovery(Integer recordId) {
         MedicalRecord record = medicalRecordRepository.findById(recordId)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy hồ sơ bệnh án"));
+        Horse horse = null;
+        if (Boolean.TRUE.equals(record.getIsLockoutOrdered()) && record.getHorse() != null) {
+            horse = horseRepository.findByIdForUpdate(record.getHorse().getHorseId())
+                    .orElseThrow(() -> new RuntimeException("Horse not found"));
+        }
 
         // Bác sĩ xác nhận hoàn tất điều trị
         record.setStatus("COMPLETED");
         medicalRecordRepository.save(record);
 
         // Mở khóa VetLock cho ngựa
-        Horse horse = record.getHorse();
-        if (Boolean.TRUE.equals(record.getIsLockoutOrdered()) && horse != null) {
+        if (horse != null) {
             horse.setIsLocked(false);
             horse.setHealthStatus("HEALTHY");
             horseRepository.save(horse);

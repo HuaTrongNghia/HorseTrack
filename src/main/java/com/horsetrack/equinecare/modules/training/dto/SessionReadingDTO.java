@@ -7,6 +7,7 @@ import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Data
 @Builder
@@ -23,4 +24,7 @@ public class SessionReadingDTO {
     private BigDecimal segmentStartM;
     private BigDecimal segmentEndM;
     private Boolean thresholdExceeded;
+    private Integer minHeartRate;
+    private Integer maxHeartRate;
+    private List<String> alertReasons;
 }

@@ -49,6 +49,15 @@ public class SessionReading {
     @Column(name = "segment_end_m", precision = 10, scale = 2)
     private BigDecimal segmentEndM;
 
+    @Column(name = "min_heart_rate")
+    private Integer minHeartRate;
+
+    @Column(name = "max_heart_rate")
+    private Integer maxHeartRate;
+
+    @Column(name = "alert_reason_codes", length = 64)
+    private String alertReasonCodes;
+
     @Column(name = "threshold_exceeded")
     private Boolean thresholdExceeded;
 }

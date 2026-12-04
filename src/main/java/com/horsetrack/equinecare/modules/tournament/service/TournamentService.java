@@ -1,6 +1,7 @@
 package com.horsetrack.equinecare.modules.tournament.service;
 
 import com.horsetrack.equinecare.common.exception.ResourceNotFoundException;
+import com.horsetrack.equinecare.common.validation.DisplayNameRules;
 import com.horsetrack.equinecare.modules.audit.service.AuditTrail;
 import com.horsetrack.equinecare.modules.auth.entity.User;
 import com.horsetrack.equinecare.modules.auth.repository.UserRepository;
@@ -38,6 +39,7 @@ public class TournamentService {
     /** Ngày thi phải cách hôm nay ít nhất 5 ngày; hạn đăng ký trước ngày thi ít nhất 3 ngày */
     static final int MIN_LEAD_DAYS = 5;
     static final int DEADLINE_GAP_DAYS = 3;
+    private static final BigDecimal PRIZE_FEE_MULTIPLIER = BigDecimal.valueOf(5);
 
     private final ExternalCompetitionRepository competitionRepository;
     private final CompetitionEntryRepository entryRepository;
@@ -69,14 +71,14 @@ public class TournamentService {
 
     @Transactional
     public TournamentDTO create(TournamentCreateDTO request) {
-        validate(request, null);
+        Map<Integer, BigDecimal> prizes = validate(request, null);
         validateDates(request);
         ExternalCompetition c = ExternalCompetition.builder()
                 .competitionCode(trimOrNull(request.getCode()))
                 .isFinished(false)
                 .status(ExternalCompetition.DRAFT)
                 .build();
-        apply(c, request, true);
+        apply(c, request, prizes, true);
         ExternalCompetition saved = competitionRepository.save(c);
         auditTrail.record("CREATE_TOURNAMENT", "External_Competitions", null, "giải #" + saved.getCompetitionId() + " | " + saved.getCompetitionName() + " | DRAFT");
         return mapper.toDto(saved);
@@ -89,7 +91,7 @@ public class TournamentService {
         if (ExternalCompetition.FINISHED.equals(c.getStatus()) || Boolean.TRUE.equals(c.getIsFinished())) {
             throw new IllegalArgumentException("Giải " + c.getCompetitionName() + " đã kết thúc, không sửa được.");
         }
-        validate(request, id);
+        Map<Integer, BigDecimal> prizes = validate(request, id);
         // Giải cũ chỉ sửa tên / địa điểm... thì không bắt lại luật ngày (có thể đã sát ngày thi)
         if (!Objects.equals(c.getStartDate(), request.getRaceDate()) || !Objects.equals(c.getRegistrationDeadline(), request.getRegistrationDeadline())) {
             validateDates(request);
@@ -107,7 +109,7 @@ public class TournamentService {
         }
         String before = "status=" + c.getStatus() + " | slots=" + c.getSlots();
         c.setCompetitionCode(trimOrNull(request.getCode()));
-        apply(c, request, !locked);
+        apply(c, request, prizes, !locked);
         competitionRepository.save(c);
         auditTrail.record("UPDATE_TOURNAMENT", "External_Competitions", before,
                 "giải #" + c.getCompetitionId() + " | " + c.getCompetitionName() + " | slots=" + c.getSlots());
@@ -126,6 +128,8 @@ public class TournamentService {
         if (!LocalDateTime.now().isBefore(c.registrationCloseAt())) {
             throw new IllegalArgumentException("Hạn đăng ký " + c.getRegistrationDeadline() + " đã qua, hãy sửa hạn đăng ký trước khi công bố.");
         }
+        validateCapacity(c.effectiveMinSlots(), c.getSlots());
+        validateRewards(c.getStandardEntryFee(), c.getPrizes(), c.getSlots());
         c.setStatus(ExternalCompetition.PUBLISHED);
         c.setPublishedAt(LocalDateTime.now());
         competitionRepository.save(c);
@@ -167,8 +171,10 @@ public class TournamentService {
      */
     private void endRace(ExternalCompetition c, String reason) {
         Integer id = c.getCompetitionId();
-        List<CompetitionEntry> open = entryRepository.findByCompetition_CompetitionIdAndStatusInOrderByProposedAtAscEntryIdAsc(id, List.of(
-                CompetitionEntry.WAITLISTED, CompetitionEntry.WAITING_TRAINER, CompetitionEntry.WAITING_VET_EXAM, CompetitionEntry.WAITING_PAYMENT));
+        List<String> unfinished = new ArrayList<>(CompetitionEntry.IN_STAGE);
+        unfinished.add(CompetitionEntry.WAITLISTED);
+        List<CompetitionEntry> open =
+                entryRepository.findByCompetition_CompetitionIdAndStatusInOrderByProposedAtAscEntryIdAsc(id, unfinished);
         // Đang có giao dịch VNPay chờ xác minh: đợi kết quả thanh toán rồi mới kết thúc
         for (CompetitionEntry e : open) {
             if (e.getInvoice() != null && RaceSlotAllocator.hasLiveTransaction(e.getInvoice())) {
@@ -335,29 +341,32 @@ public class TournamentService {
         }
     }
 
-    private void validate(TournamentCreateDTO r, Integer id) {
+    private Map<Integer, BigDecimal> validate(TournamentCreateDTO r, Integer id) {
         if (r.getRegistrationDeadline().isAfter(r.getRaceDate())) {
             throw new IllegalArgumentException("Hạn đăng ký phải trước hoặc bằng ngày thi đấu.");
         }
         if (r.getAllowedBreeds().stream().noneMatch(StringUtils::hasText)) {
             throw new IllegalArgumentException("Phải chọn ít nhất 1 giống ngựa được tham gia.");
         }
-        if (r.getPrizes().stream().noneMatch(p -> p.getAmount() != null && p.getAmount().signum() > 0)) {
-            throw new IllegalArgumentException("Bảng thưởng phải có ít nhất 1 hạng có tiền thưởng lớn hơn 0.");
+        validateCapacity(requestMinSlots(r), r.getSlots());
+        Map<Integer, BigDecimal> prizes = new HashMap<>();
+        if (r.getPrizes() != null) {
+            for (PrizeDTO prize : r.getPrizes()) {
+                if (prize == null || prize.getRank() == null || prize.getRank() < 1 || prize.getRank() > 100) {
+                    throw new IllegalArgumentException("Bảng thưởng cần hạng từ 1 đến 100.");
+                }
+                if (prizes.containsKey(prize.getRank())) {
+                    throw new IllegalArgumentException("Bảng thưởng có hạng " + prize.getRank() + " bị trùng.");
+                }
+                prizes.put(prize.getRank(), prize.getAmount());
+            }
         }
+        validateRewards(r.getEntryFee(), prizes, r.getSlots());
         if (r.getMinAgeYears() != null && r.getMaxAgeYears() != null && r.getMinAgeYears() > r.getMaxAgeYears()) {
             throw new IllegalArgumentException("Tuổi tối thiểu không được lớn hơn tuổi tối đa.");
         }
         if (r.getMinWeightKg() != null && r.getMaxWeightKg() != null && r.getMinWeightKg().compareTo(r.getMaxWeightKg()) > 0) {
             throw new IllegalArgumentException("Cân nặng tối thiểu không được lớn hơn cân nặng tối đa.");
-        }
-        if (r.getPrizes() != null) {
-            Set<Integer> seen = new HashSet<>();
-            for (PrizeDTO p : r.getPrizes()) {
-                if (!seen.add(p.getRank())) {
-                    throw new IllegalArgumentException("Bảng thưởng có hạng " + p.getRank() + " bị trùng.");
-                }
-            }
         }
         String breeds = joinBreeds(r.getAllowedBreeds());
         if (breeds != null && breeds.length() > 500) {
@@ -366,6 +375,61 @@ public class TournamentService {
         String code = trimOrNull(r.getCode());
         if (code != null && (id == null ? competitionRepository.existsByCompetitionCode(code) : competitionRepository.existsByCompetitionCodeAndCompetitionIdNot(code, id))) {
             throw new IllegalArgumentException("Mã giải " + code + " đã tồn tại.");
+        }
+        return prizes;
+    }
+
+    private static int requestMinSlots(TournamentCreateDTO r) {
+        return r.getMinSlots() == null ? ExternalCompetition.DEFAULT_MIN_SLOTS : r.getMinSlots();
+    }
+
+    private static void validateCapacity(int minSlots, Integer slots) {
+        if (minSlots < ExternalCompetition.DEFAULT_MIN_SLOTS || minSlots > 500) {
+            throw new IllegalArgumentException("Số suất tối thiểu (minSlots) phải từ 3 đến 500.");
+        }
+        if (slots == null || slots < ExternalCompetition.DEFAULT_MIN_SLOTS || slots > 500) {
+            throw new IllegalArgumentException("Số suất tối đa (slots) phải từ 3 đến 500.");
+        }
+        if (slots < minSlots) {
+            throw new IllegalArgumentException("Số suất tối đa (slots) không được nhỏ hơn số suất tối thiểu (minSlots).");
+        }
+    }
+
+    private static void validateRewards(BigDecimal entryFee, Map<Integer, BigDecimal> prizes, int slots) {
+        BigDecimal fee = entryFee == null ? BigDecimal.ZERO : entryFee;
+        validateMoney(fee, "Lệ phí đăng ký", 10);
+        if (prizes.size() > slots) {
+            throw new IllegalArgumentException("Số hạng trong bảng thưởng không được vượt quá số suất tối đa (slots).");
+        }
+        BigDecimal minimumPrize = fee.multiply(PRIZE_FEE_MULTIPLIER);
+        BigDecimal previous = null;
+        boolean positivePrize = false;
+        for (Map.Entry<Integer, BigDecimal> prize : new TreeMap<>(prizes).entrySet()) {
+            String label = "Tiền thưởng hạng " + prize.getKey();
+            BigDecimal amount = prize.getValue();
+            validateMoney(amount, label, 16);
+            if (amount.compareTo(minimumPrize) < 0) {
+                throw new IllegalArgumentException(label + " phải ít nhất gấp 5 lần lệ phí đăng ký.");
+            }
+            if (previous != null && amount.compareTo(previous) >= 0) {
+                throw new IllegalArgumentException(label + " phải nhỏ hơn tiền thưởng của hạng cao hơn liền trước.");
+            }
+            positivePrize |= amount.signum() > 0;
+            previous = amount;
+        }
+        if (!positivePrize) {
+            throw new IllegalArgumentException("Bảng thưởng phải có ít nhất 1 hạng có tiền thưởng lớn hơn 0.");
+        }
+    }
+
+    private static void validateMoney(BigDecimal value, String label, int integerDigits) {
+        if (value == null || value.signum() < 0) {
+            throw new IllegalArgumentException(label + " phải là số không âm.");
+        }
+        if (value.signum() > 0
+                && ((long) value.precision() - value.scale() > integerDigits || value.stripTrailingZeros().scale() > 2)) {
+            throw new IllegalArgumentException(label + " chỉ được có tối đa " + integerDigits
+                    + " chữ số phần nguyên và 2 chữ số thập phân.");
         }
     }
 
@@ -384,17 +448,16 @@ public class TournamentService {
     }
 
     // conditions = true: ghi cả các trường bị khóa (giải chưa có đề xuất)
-    private static void apply(ExternalCompetition c, TournamentCreateDTO r, boolean conditions) {
-        c.setCompetitionName(r.getName().trim());
-        c.setOrganizer(r.getOrganizer().trim());
-        c.setLocation(r.getLocation().trim());
+    private static void apply(ExternalCompetition c, TournamentCreateDTO r, Map<Integer, BigDecimal> prizes, boolean conditions) {
+        c.setCompetitionName(DisplayNameRules.normalize(r.getName(), "Tên giải", 150));
+        c.setOrganizer(DisplayNameRules.normalize(r.getOrganizer(), "Ban tổ chức", 150));
+        c.setLocation(DisplayNameRules.normalize(r.getLocation(), "Địa điểm", 100));
         c.setRaceDistanceM(r.getDistanceM());
         c.setEntryConditions(trimOrNull(r.getEntryConditions()));
         c.setSlots(r.getSlots());
+        c.setMinSlots(requestMinSlots(r));
         c.getPrizes().clear();
-        if (r.getPrizes() != null) {
-            r.getPrizes().forEach(p -> c.getPrizes().put(p.getRank(), p.getAmount()));
-        }
+        c.getPrizes().putAll(prizes);
         if (conditions) {
             c.setStartDate(r.getRaceDate());
             c.setRegistrationDeadline(r.getRegistrationDeadline());

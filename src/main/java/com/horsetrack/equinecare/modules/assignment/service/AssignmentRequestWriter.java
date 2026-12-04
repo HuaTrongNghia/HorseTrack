@@ -46,36 +46,12 @@ public class AssignmentRequestWriter {
     private final AppNotificationService appNotifications;
     private final AuditTrail auditTrail;
 
-    @Transactional
     public AssignmentRequest openTrainerHorse(Horse horse, User trainer, User previous, User manager) {
-        cancelOpenForHorse(horse.getHorseId());
-        AssignmentRequest saved = save(TRAINER_HORSE, trainer, previous, horse.getHorseId(), null, null, manager);
-        String stall = horse.getStall() != null ? horse.getStall().getStallCode() : null;
-        mail(trainer, "TRAINER_ASSIGNMENT", "[HorseTrack] Chờ bạn xác nhận phụ trách ngựa " + horse.getHorseName(),
-                "<p>Xin chào <b>" + esc(trainer.getFullName()) + "</b>,</p>"
-                        + "<p>Quản lý CLB đề xuất phân công bạn phụ trách ngựa <b>" + esc(horse.getHorseName()) + "</b>"
-                        + (stall != null ? " (chuồng " + esc(stall) + ")" : "")
-                        + (previous != null ? ", hiện do HLV <b>" + esc(previous.getFullName()) + "</b> phụ trách" : "")
-                        + ".</p><p>Phân công <b>chưa có hiệu lực</b>. Hãy đăng nhập HorseTrack, mở trang tổng quan và bấm Xác nhận hoặc Từ chối (kèm lý do).</p>");
-        if (previous != null && !previous.getUserId().equals(trainer.getUserId())) {
-            mail(previous, "TRAINER_ASSIGNMENT", "[HorseTrack] Đề xuất chuyển ngựa " + horse.getHorseName(),
-                    "<p>Xin chào <b>" + esc(previous.getFullName()) + "</b>,</p>"
-                            + "<p>Quản lý CLB đề xuất chuyển ngựa <b>" + esc(horse.getHorseName()) + "</b> sang HLV <b>"
-                            + esc(trainer.getFullName()) + "</b>.</p>"
-                            + "<p>Bạn <b>vẫn phụ trách</b> ngựa này cho đến khi HLV mới xác nhận. Đây là thông báo, không cần bạn chấp thuận.</p>");
-        }
-        return saved;
+        throw new IllegalArgumentException("Phân công HLV do quản lý áp dụng trực tiếp, không tạo yêu cầu xác nhận.");
     }
 
-    @Transactional
     public AssignmentRequest openTrainerRelease(Horse horse, User trainer, User manager) {
-        cancelOpenForHorse(horse.getHorseId());
-        AssignmentRequest saved = save(TRAINER_RELEASE, trainer, trainer, horse.getHorseId(), null, null, manager);
-        mail(trainer, "TRAINER_ASSIGNMENT", "[HorseTrack] Chờ bạn xác nhận bỏ ngựa " + horse.getHorseName(),
-                "<p>Xin chào <b>" + esc(trainer.getFullName()) + "</b>,</p>"
-                        + "<p>Quản lý CLB muốn bỏ phân công bạn khỏi ngựa <b>" + esc(horse.getHorseName()) + "</b>.</p>"
-                        + "<p>Bạn <b>vẫn phụ trách</b> cho đến khi xác nhận. Hãy đăng nhập và bấm Xác nhận hoặc Từ chối (kèm lý do).</p>");
-        return saved;
+        throw new IllegalArgumentException("Phân công HLV do quản lý áp dụng trực tiếp, không tạo yêu cầu xác nhận.");
     }
 
     @Transactional
@@ -120,12 +96,14 @@ public class AssignmentRequestWriter {
 
     @Transactional(readOnly = true)
     public List<AssignmentRequestResponseDTO> pendingFor(Integer userId) {
-        return toDtos(repository.findByStatusAndTargetUserIdOrderByCreatedAtDesc(PENDING, userId));
+        return toDtos(repository.findByStatusAndTargetUserIdOrderByCreatedAtDesc(PENDING, userId).stream()
+                .filter(r -> GROOM_ZONE.equals(r.getRequestType())).toList());
     }
 
     @Transactional(readOnly = true)
     public List<AssignmentRequestResponseDTO> allPending() {
-        return toDtos(repository.findByStatusOrderByCreatedAtDesc(PENDING));
+        return toDtos(repository.findByStatusOrderByCreatedAtDesc(PENDING).stream()
+                .filter(r -> GROOM_ZONE.equals(r.getRequestType())).toList());
     }
 
     @Transactional
@@ -189,8 +167,11 @@ public class AssignmentRequestWriter {
         return saved;
     }
 
-    private void cancelOpenForHorse(Integer horseId) {
-        repository.findByStatusAndHorseId(PENDING, horseId).forEach(this::cancel);
+    @Transactional
+    public void cancelTrainerRequestsForHorse(Integer horseId) {
+        repository.findByStatusAndHorseId(PENDING, horseId).stream()
+                .filter(r -> TRAINER_HORSE.equals(r.getRequestType()) || TRAINER_RELEASE.equals(r.getRequestType()))
+                .forEach(this::cancel);
     }
 
     private void cancel(AssignmentRequest req) {

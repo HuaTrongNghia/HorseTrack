@@ -94,6 +94,7 @@ public class TrainingExecutionServiceImpl implements TrainingExecutionService {
                 }
             }
 
+            var heartRateRange = sessionReadingView.heartRateRange(session);
             return TrainerScheduleDTO.builder()
                     .sessionId(session.getSessionId())
                     .sessionDate(session.getSessionDate())
@@ -107,7 +108,8 @@ public class TrainingExecutionServiceImpl implements TrainingExecutionService {
                     .horseName(horseName)
                     .stallZone(stallZone)
                     .notes(com.horsetrack.equinecare.modules.training.service.SessionEvaluationHelper.removeEvaluation(session.getNotes()))
-                    .maxHeartRate(sessionReadingView.maxHeartRate(session))
+                    .minHeartRate(heartRateRange.min())
+                    .maxHeartRate(heartRateRange.max())
                     .maxSpeedKmh(sessionReadingView.maxSpeedKmh(session))
                     .totalDistanceM(session.getTotalDistanceM())
                     .targetSpeedKmh(session.getTargetSpeedKmh())

@@ -38,6 +38,9 @@ public class TrainingSession {
     private String notes;
 
     // Ngưỡng của buổi tập (F22-02): chỉ số vượt ngưỡng thì buổi tập tự tạm dừng chờ HLV
+    @Column(name = "min_heart_rate")
+    private Integer minHeartRate;
+
     @Column(name = "max_heart_rate")
     private Integer maxHeartRate;
 

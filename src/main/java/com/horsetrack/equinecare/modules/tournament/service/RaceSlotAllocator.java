@@ -29,7 +29,7 @@ import static com.horsetrack.equinecare.modules.tournament.service.RaceNotifier.
 public class RaceSlotAllocator {
 
     // Trạng thái mất suất do hệ thống tự hủy (ghi nhật ký "Hệ thống tự hủy")
-    private static final Set<String> SYSTEM_CLOSE = Set.of(CompetitionEntry.TRAINER_EXPIRED, CompetitionEntry.VET_EXPIRED,
+    private static final Set<String> SYSTEM_CLOSE = Set.of(CompetitionEntry.TRAINER_EXPIRED, CompetitionEntry.OWNER_EXPIRED, CompetitionEntry.VET_EXPIRED,
             CompetitionEntry.PAYMENT_EXPIRED, CompetitionEntry.INELIGIBLE, CompetitionEntry.NO_SLOT);
 
     @Value("${app.tournament.trainer-days:2}")
@@ -90,7 +90,9 @@ public class RaceSlotAllocator {
     /** Giữ chỗ: chặng 1 - chờ HLV xác nhận trong trainerDays ngày */
     public void hold(CompetitionEntry e, LocalDateTime now) {
         e.setStatus(CompetitionEntry.WAITING_TRAINER);
-        e.setSlotHeldAt(now);
+        if (e.getSlotHeldAt() == null) {
+            e.setSlotHeldAt(now);
+        }
         e.setStageDeadline(deadline(e.getCompetition(), now, trainerDays));
         e.setDeadlineReminded(false);
         entryRepository.save(e);

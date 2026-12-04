@@ -22,7 +22,7 @@ public class AssignmentRequestController {
 
     @GetMapping("/mine")
     @PreAuthorize("hasAnyAuthority('Trainer', 'Groom')")
-    @Operation(summary = "Phân công chờ tôi xác nhận", description = "HLV hoặc Groom xem yêu cầu phân công chưa trả lời.")
+    @Operation(summary = "Phân công khu chuồng chờ xác nhận", description = "Groom xem yêu cầu phân công khu; danh sách HLV trống vì quản lý áp dụng phân công ngựa trực tiếp.")
     public ResponseEntity<ApiResponse<List<AssignmentRequestResponseDTO>>> mine() {
         return ResponseEntity.ok(ApiResponse.ok("Lấy phân công chờ xác nhận thành công", decisionService.mine()));
     }
@@ -36,7 +36,7 @@ public class AssignmentRequestController {
 
     @PutMapping("/{id}/accept")
     @PreAuthorize("hasAnyAuthority('Trainer', 'Groom')")
-    @Operation(summary = "Xác nhận phân công", description = "HLV hoặc Groom nhận phân công. Người phụ trách chỉ đổi sau khi xác nhận.")
+    @Operation(summary = "Groom xác nhận phân công khu", description = "Yêu cầu phân công HLV cũ không còn hiệu lực và không được xác nhận lại.")
     public ResponseEntity<ApiResponse<Void>> accept(@PathVariable Integer id) {
         decisionService.accept(id);
         return ResponseEntity.ok(ApiResponse.ok("Đã xác nhận phân công", null));

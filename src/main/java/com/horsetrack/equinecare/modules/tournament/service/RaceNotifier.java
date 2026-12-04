@@ -27,6 +27,8 @@ public class RaceNotifier {
     public static final Map<String, String> STATUS_LABELS = Map.ofEntries(
             Map.entry(CompetitionEntry.WAITLISTED, "Trong hàng chờ"),
             Map.entry(CompetitionEntry.WAITING_TRAINER, "Giữ chỗ - chờ HLV xác nhận"),
+            Map.entry(CompetitionEntry.OWNER_REVIEW, "Giữ chỗ - chờ chủ ngựa quyết định"),
+            Map.entry(CompetitionEntry.OWNER_EXPIRED, "Quá hạn chủ ngựa quyết định"),
             Map.entry(CompetitionEntry.TRAINER_REJECTED, "HLV từ chối"),
             Map.entry(CompetitionEntry.TRAINER_EXPIRED, "Quá hạn HLV xác nhận"),
             Map.entry(CompetitionEntry.WAITING_VET_EXAM, "Giữ chỗ - chờ bác sĩ khám"),

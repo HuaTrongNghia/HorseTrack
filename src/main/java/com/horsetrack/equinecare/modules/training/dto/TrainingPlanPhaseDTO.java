@@ -41,8 +41,11 @@ public class TrainingPlanPhaseDTO {
     @Min(value = 1, message = "Số buổi/tuần từ 1 đến 14") @Max(value = 14, message = "Số buổi/tuần từ 1 đến 14")
     private Integer sessionsPerWeek;
 
+    @Min(value = 1, message = "Ngưỡng nhịp tim dưới phải lớn hơn 0")
+    private Integer minHeartRate;
+
     // Ngưỡng nhịp tim của giai đoạn; buổi tập không đặt ngưỡng riêng sẽ dùng giá trị này
-    @Min(value = 40, message = "Ngưỡng nhịp tim từ 40 đến 260 bpm") @Max(value = 260, message = "Ngưỡng nhịp tim từ 40 đến 260 bpm")
+    @Min(value = 60, message = "Ngưỡng nhịp tim từ 60 đến 300 bpm") @Max(value = 300, message = "Ngưỡng nhịp tim từ 60 đến 300 bpm")
     private Integer maxHeartRate;
 
     // Response: ngày bắt đầu / kết thúc tính từ ngày bắt đầu giáo án và số tuần các giai đoạn trước

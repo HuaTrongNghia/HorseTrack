@@ -6,6 +6,7 @@ import com.horsetrack.equinecare.modules.horse.entity.Horse;
 import com.horsetrack.equinecare.modules.tournament.entity.CompetitionEntry;
 import com.horsetrack.equinecare.modules.tournament.entity.ExternalCompetition;
 import com.horsetrack.equinecare.modules.tournament.repository.CompetitionEntryRepository;
+import com.horsetrack.equinecare.modules.tournament.repository.ExternalCompetitionRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +27,7 @@ import static com.horsetrack.equinecare.modules.tournament.service.RaceNotifier.
 public class RaceInjuryWithdrawal {
 
     private final CompetitionEntryRepository entryRepository;
+    private final ExternalCompetitionRepository competitionRepository;
     private final RefundService refundService;
     private final RaceSlotAllocator slots;
     private final RaceNotifier notifier;
@@ -36,10 +38,14 @@ public class RaceInjuryWithdrawal {
         String why = "Ngựa bị khóa huấn luyện" + (StringUtils.hasText(reason) ? ": " + reason.trim() : "");
         LocalDateTime now = LocalDateTime.now();
         int n = 0;
-        for (CompetitionEntry e : entryRepository.findByHorse_HorseIdOrderByProposedAtDesc(horse.getHorseId())) {
-            ExternalCompetition c = e.getCompetition();
-            // Giải đã thi xong (chờ nhập kết quả) hoặc đề xuất đã đóng thì giữ nguyên
-            if (!CompetitionEntry.ACTIVE.contains(e.getStatus()) || !ExternalCompetition.PUBLISHED.equals(c.getStatus()) || c.raceEnded()) {
+        for (Integer competitionId : entryRepository.findActiveCompetitionIdsByHorse(horse.getHorseId(), CompetitionEntry.ACTIVE)) {
+            ExternalCompetition c = competitionRepository.findByIdForUpdate(competitionId).orElse(null);
+            if (c == null || !ExternalCompetition.PUBLISHED.equals(c.getStatus()) || c.raceEnded()) {
+                continue;
+            }
+            CompetitionEntry e = entryRepository.findByHorse_HorseIdAndCompetition_CompetitionIdAndStatusIn(
+                    horse.getHorseId(), competitionId, CompetitionEntry.ACTIVE).orElse(null);
+            if (e == null) {
                 continue;
             }
             boolean registered = CompetitionEntry.REGISTERED.equals(e.getStatus());

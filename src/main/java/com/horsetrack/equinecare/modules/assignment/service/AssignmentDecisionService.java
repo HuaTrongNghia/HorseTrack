@@ -10,7 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
-/** Nhân viên xác nhận thì phân công mới được ghi. Từ chối thì giữ nguyên và lưu lý do. */
+/** Groom xác nhận khu chuồng; HLV được quản lý phân công trực tiếp. */
 @Service
 @RequiredArgsConstructor
 public class AssignmentDecisionService {
@@ -33,8 +33,8 @@ public class AssignmentDecisionService {
     public void accept(Integer requestId) {
         AssignmentRequest req = writer.requireMine(requestId);
         switch (req.getRequestType()) {
-            case AssignmentRequestWriter.TRAINER_HORSE -> horseService.applyTrainerAssignment(req.getHorseId(), req.getTargetUserId());
-            case AssignmentRequestWriter.TRAINER_RELEASE -> horseService.applyTrainerRelease(req.getHorseId());
+            case AssignmentRequestWriter.TRAINER_HORSE, AssignmentRequestWriter.TRAINER_RELEASE ->
+                    throw new IllegalArgumentException("Phân công HLV được quản lý áp dụng trực tiếp, không cần xác nhận.");
             case AssignmentRequestWriter.GROOM_ZONE -> staffAssignmentService.applyGroomZone(req.getTargetUserId(), req.getBarnZone());
             default -> throw new IllegalArgumentException("Loại yêu cầu không hỗ trợ: " + req.getRequestType());
         }
@@ -46,6 +46,9 @@ public class AssignmentDecisionService {
         String why = reason == null ? "" : reason.trim();
         if (why.isEmpty()) throw new IllegalArgumentException("Phải ghi lý do.");
         AssignmentRequest req = writer.requireMine(requestId);
+        if (!AssignmentRequestWriter.GROOM_ZONE.equals(req.getRequestType())) {
+            throw new IllegalArgumentException("Phân công HLV được quản lý áp dụng trực tiếp, không còn bước từ chối.");
+        }
         writer.mark(req, "REJECTED", why);
         writer.mailRejected(req, why);
     }

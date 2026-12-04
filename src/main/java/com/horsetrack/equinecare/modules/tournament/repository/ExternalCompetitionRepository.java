@@ -19,7 +19,8 @@ public interface ExternalCompetitionRepository extends JpaRepository<ExternalCom
 
     List<ExternalCompetition> findByStatusInOrderByStartDateDesc(Collection<String> statuses);
 
-    List<ExternalCompetition> findByStatusOrderByStartDateAsc(String status);
+    @Query("SELECT c.competitionId FROM ExternalCompetition c WHERE c.status = :status ORDER BY c.competitionId")
+    List<Integer> findIdsByStatus(@Param("status") String status);
 
     boolean existsByCompetitionCode(String competitionCode);
 

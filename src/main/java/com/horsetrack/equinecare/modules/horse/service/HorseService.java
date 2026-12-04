@@ -11,12 +11,12 @@ public interface HorseService {
     org.springframework.data.domain.Page<com.horsetrack.equinecare.modules.horse.dto.HorseResponseDTO> getAllHorses(int page, int size, String status);
     com.horsetrack.equinecare.modules.horse.dto.HorseResponseDTO getHorseDetail(Integer horseId);
 
-    // Club Manager gửi yêu cầu; HLV xác nhận thì phân công mới được ghi
+    // Club Manager phân công trực tiếp, có hiệu lực ngay.
     com.horsetrack.equinecare.modules.horse.dto.HorseResponseDTO assignTrainer(Integer horseId, com.horsetrack.equinecare.modules.horse.dto.HorseAssignTrainerRequestDTO request);
 
     com.horsetrack.equinecare.modules.horse.dto.HorseResponseDTO unassignTrainer(Integer horseId);
 
-    // Ghi phân công sau khi HLV xác nhận
+    // Chỉ giữ tương thích nội bộ; các thao tác xác nhận HLV cũ bị từ chối.
     com.horsetrack.equinecare.modules.horse.dto.HorseResponseDTO applyTrainerAssignment(Integer horseId, Integer trainerId);
 
     com.horsetrack.equinecare.modules.horse.dto.HorseResponseDTO applyTrainerRelease(Integer horseId);

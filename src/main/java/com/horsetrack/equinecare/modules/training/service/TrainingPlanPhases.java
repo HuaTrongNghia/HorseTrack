@@ -45,7 +45,7 @@ public final class TrainingPlanPhases {
     }
 
     /** Tạo các giai đoạn từ request; tổng số tuần không vượt thời gian giáo án */
-    public static List<TrainingPlanPhase> build(TrainingPlan plan, List<TrainingPlanPhaseDTO> phases) {
+    public static List<TrainingPlanPhase> build(TrainingPlan plan, List<TrainingPlanPhaseDTO> phases, int defaultMaxHeartRate) {
         if (phases == null || phases.size() != 1) {
             throw new IllegalArgumentException("Mỗi giáo án cần đúng một bộ thông số huấn luyện.");
         }
@@ -72,6 +72,7 @@ public final class TrainingPlanPhases {
                 throw new IllegalArgumentException("Cường độ '" + p.getIntensity() + "' không hợp lệ (LOW / MEDIUM / HIGH).");
             }
             String track = trackCode(p.getTrackType());
+            HeartRateRange.resolve(p.getMinHeartRate(), p.getMaxHeartRate() != null ? p.getMaxHeartRate() : defaultMaxHeartRate);
             result.add(TrainingPlanPhase.builder()
                     .plan(plan)
                     .phaseNo(no++)
@@ -83,6 +84,7 @@ public final class TrainingPlanPhases {
                     .targetSpeedKmh(p.getTargetSpeedKmh())
                     .trackType(track)
                     .sessionsPerWeek(p.getSessionsPerWeek())
+                    .minHeartRate(p.getMinHeartRate())
                     .hrLimitBpm(p.getMaxHeartRate())
                     .build());
         }
@@ -141,7 +143,7 @@ public final class TrainingPlanPhases {
         return new LocalDate[]{plan.getStartDate(), plan.getEndDate()};
     }
 
-    public static List<TrainingPlanPhaseDTO> toDtos(TrainingPlan plan) {
+    public static List<TrainingPlanPhaseDTO> toDtos(TrainingPlan plan, int defaultMaxHeartRate) {
         List<TrainingPlanPhaseDTO> list = new ArrayList<>();
         LocalDate today = LocalDate.now();
         LocalDate start = plan.getStartDate();
@@ -150,6 +152,8 @@ public final class TrainingPlanPhases {
             if (end.isAfter(plan.getEndDate())) {
                 end = plan.getEndDate();
             }
+            HeartRateRange heartRateRange = HeartRateRange.resolve(ph.getMinHeartRate(),
+                    ph.getHrLimitBpm() != null ? ph.getHrLimitBpm() : defaultMaxHeartRate);
             list.add(TrainingPlanPhaseDTO.builder()
                     .phaseNo(ph.getPhaseNo())
                     .name(ph.getPhaseName())
@@ -159,7 +163,8 @@ public final class TrainingPlanPhases {
                     .targetSpeedKmh(ph.getTargetSpeedKmh())
                     .trackType(ph.getTrackType())
                     .sessionsPerWeek(ph.getSessionsPerWeek())
-                    .maxHeartRate(ph.getHrLimitBpm())
+                    .minHeartRate(heartRateRange.min())
+                    .maxHeartRate(heartRateRange.max())
                     .startDate(start)
                     .endDate(end)
                     .current(!today.isBefore(start) && !today.isAfter(end))

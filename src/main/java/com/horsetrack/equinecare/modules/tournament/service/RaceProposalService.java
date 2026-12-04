@@ -27,6 +27,7 @@ import java.time.LocalDateTime;
 import java.time.Period;
 import java.time.YearMonth;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 import static com.horsetrack.equinecare.modules.tournament.service.RaceNotifier.esc;
@@ -35,11 +36,13 @@ import static com.horsetrack.equinecare.modules.tournament.service.RaceNotifier.
 /**
  * Đề xuất thi đấu: chủ ngựa đề xuất (tối đa 1 đề xuất còn hiệu lực / giải) → giữ chỗ theo thứ tự hoặc vào hàng chờ
  * → HLV xác nhận (2 ngày) → bác sĩ khám (3 ngày) → thanh toán lệ phí (2 ngày) → REGISTERED.
- * HLV từ chối phải chọn mã lý do; chủ ngựa khiếu nại lên Quản lý CLB (chấp nhận: về WAITING_VET_EXAM, giữ nguyên suất).
+ * HLV từ chối phải chọn mã lý do; chủ ngựa có tối đa 2 ngày để quyết định giữ, đổi ngựa hoặc hủy.
  */
 @Service
 @RequiredArgsConstructor
 public class RaceProposalService {
+
+    private static final int OWNER_REVIEW_DAYS = 2;
 
     private final ExternalCompetitionRepository competitionRepository;
     private final CompetitionEntryRepository entryRepository;
@@ -154,9 +157,13 @@ public class RaceProposalService {
     @Transactional
     public RaceProposalDTO cancel(Integer id) {
         User owner = currentUser();
+        lockCompetitionForEntry(id);
         CompetitionEntry e = findEntry(id);
         requireOwner(e, owner);
-        competitionRepository.findByIdForUpdate(e.getCompetition().getCompetitionId());
+        LocalDateTime now = LocalDateTime.now();
+        if (CompetitionEntry.OWNER_REVIEW.equals(e.getStatus())) {
+            requireOwnerReviewOpen(e, now);
+        }
         if (CompetitionEntry.REGISTERED.equals(e.getStatus())) {
             throw new IllegalArgumentException("Đề xuất đã thanh toán lệ phí và đăng ký thi đấu; vui lòng liên hệ Quản lý CLB để rút và xử lý hoàn tiền.");
         }
@@ -166,8 +173,97 @@ public class RaceProposalService {
         if (e.getInvoice() != null && RaceSlotAllocator.hasLiveTransaction(e.getInvoice())) {
             throw new IllegalArgumentException("Hóa đơn lệ phí " + e.getInvoice().getInvoiceCode() + " đang có giao dịch VNPay chờ xác minh, chưa hủy được.");
         }
-        slots.close(e, CompetitionEntry.CANCELLED, "Chủ ngựa tự hủy đề xuất", "OWNER_CANCEL_RACE", LocalDateTime.now());
+        slots.close(e, CompetitionEntry.CANCELLED, "Chủ ngựa tự hủy đề xuất", "OWNER_CANCEL_RACE", now);
         return mapper.toDto(e);
+    }
+
+    @Transactional
+    public RaceProposalDTO ownerDecision(Integer id, OwnerRaceDecisionDTO request) {
+        User owner = currentUser();
+        OwnerRaceDecisionDTO.Action action = request.getAction();
+        if (action == null) {
+            throw new IllegalArgumentException("Phải chọn KEEP, CHANGE hoặc CANCEL.");
+        }
+        Integer horseId = switch (action) {
+            case KEEP -> entryRepository.findHorseId(id).orElseThrow(() -> entryNotFound(id));
+            case CHANGE -> request.getHorseId();
+            case CANCEL -> null;
+        };
+        // Giữ thứ tự khóa ngựa trước, giải sau như tạo đề xuất.
+        Optional<Horse> selectedHorse = horseId == null ? Optional.empty() : horseRepository.findByIdForUpdate(horseId);
+        ExternalCompetition c = lockCompetitionForEntry(id);
+        CompetitionEntry e = findEntry(id);
+        requireOwner(e, owner);
+        LocalDateTime now = LocalDateTime.now();
+        requireOwnerReviewOpen(e, now);
+        if (action == OwnerRaceDecisionDTO.Action.CANCEL) {
+            slots.close(e, CompetitionEntry.CANCELLED, "Chủ ngựa tự hủy đề xuất", "OWNER_CANCEL_RACE", now);
+            return mapper.toDto(e);
+        }
+        if (action == OwnerRaceDecisionDTO.Action.CHANGE && (horseId == null || horseId.equals(e.getHorse().getHorseId()))) {
+            throw new IllegalArgumentException("Đổi ngựa cần horseId của một ngựa khác.");
+        }
+        Horse horse = selectedHorse.orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ngựa với ID: " + horseId));
+        if (horse.getOwner() == null || !horse.getOwner().getUserId().equals(owner.getUserId())) {
+            throw new AccessDeniedException("Bạn không phải chủ của ngựa " + horse.getHorseName());
+        }
+        if (action == OwnerRaceDecisionDTO.Action.CHANGE) {
+            return mapper.toDto(replaceHorse(e, horse, owner, c, now));
+        }
+        List<String> fail = eligibility.failures(horse, c);
+        if (!fail.isEmpty()) {
+            throw new IllegalArgumentException("Ngựa hiện không đủ điều kiện: " + String.join("; ", fail));
+        }
+        e.setStatus(CompetitionEntry.WAITING_VET_EXAM);
+        e.setStageDeadline(RaceSlotAllocator.deadline(c, now, slots.getVetDays()));
+        e.setDeadlineReminded(false);
+        entryRepository.save(e);
+        notifier.audit("OWNER_KEEP_RACE", CompetitionEntry.OWNER_REVIEW, e, "Chủ ngựa quyết định giữ ngựa");
+        notifier.notify(e.getTrainer() != null ? e.getTrainer() : horse.getAssignedTrainer(),
+                "[HorseTrack] Chủ ngựa giữ đề xuất " + RaceNotifier.code(e),
+                "<p>Chủ ngựa quyết định giữ ngựa <b>" + esc(horse.getHorseName()) + "</b> trong đề xuất. Ngựa sẽ được bác sĩ khám tiền thi đấu.</p>");
+        notifier.notifyRole("Veterinarian", "[HorseTrack] Cần khám tiền thi đấu " + RaceNotifier.code(e),
+                "<p>Ngựa <b>" + esc(horse.getHorseName()) + "</b> cần khám tiền thi đấu cho giải <b>" + esc(c.getCompetitionName())
+                        + "</b>. Hạn khám: <b>" + fmt(e.getStageDeadline()) + "</b>.</p>");
+        return mapper.toDto(e);
+    }
+
+    private CompetitionEntry replaceHorse(CompetitionEntry e, Horse horse, User owner, ExternalCompetition c, LocalDateTime now) {
+        HorseEligibilityDTO evaluation = eligibility.evaluate(horse, c);
+        if (!evaluation.getEligible()) {
+            throw new IllegalArgumentException("Ngựa thay thế không đủ điều kiện: " + String.join("; ", evaluation.getReasons()));
+        }
+        e.setStatus(CompetitionEntry.CANCELLED);
+        e.setClosedAt(now);
+        e.setClosedReason("Chủ ngựa đổi sang ngựa " + horse.getHorseName());
+        e.setStageDeadline(null);
+        // Nhả unique index trước khi thêm đề xuất mới, trong cùng transaction giữ suất.
+        entryRepository.saveAndFlush(e);
+        CompetitionEntry replacement = CompetitionEntry.builder()
+                .competition(c)
+                .horse(horse)
+                .owner(owner)
+                .replacesEntryId(e.getEntryId())
+                .proposedBy(owner)
+                .proposedAt(now)
+                .slotHeldAt(e.getSlotHeldAt())
+                .formScore(evaluation.getFormScore())
+                .entryFeeCharged(e.getEntryFeeCharged())
+                .transportFee(BigDecimal.ZERO)
+                .prizeAwarded(BigDecimal.ZERO)
+                .build();
+        slots.hold(replacement, now);
+        notifier.audit("OWNER_CHANGE_RACE", CompetitionEntry.OWNER_REVIEW, e,
+                e.getClosedReason() + " | đề xuất thay thế " + RaceNotifier.code(replacement));
+        notifier.audit("OWNER_CHANGE_RACE_REPLACEMENT", null, replacement, "Nhận suất từ " + RaceNotifier.code(e));
+        return replacement;
+    }
+
+    private static void requireOwnerReviewOpen(CompetitionEntry e, LocalDateTime now) {
+        requireStatus(e, CompetitionEntry.OWNER_REVIEW, "quyết định");
+        if (!RaceMapper.canOwnerDecide(e, now)) {
+            throw new IllegalArgumentException("Đã hết hạn quyết định hoặc giải đã ngừng nhận đăng ký.");
+        }
     }
 
     // ---------- HLV xác nhận / từ chối ----------
@@ -175,12 +271,12 @@ public class RaceProposalService {
     @Transactional
     public RaceProposalDTO trainerDecision(Integer id, TrainerDecisionDTO request) {
         User trainer = currentUser();
+        ExternalCompetition c = lockCompetitionForEntry(id);
         CompetitionEntry e = findEntry(id);
         Horse h = e.getHorse();
         if (h.getAssignedTrainer() == null || !h.getAssignedTrainer().getUserId().equals(trainer.getUserId())) {
             throw new AccessDeniedException("Chỉ HLV phụ trách ngựa " + h.getHorseName() + " mới được xác nhận / từ chối đề xuất");
         }
-        ExternalCompetition c = competitionRepository.findByIdForUpdate(e.getCompetition().getCompetitionId()).orElse(e.getCompetition());
         requireStatus(e, CompetitionEntry.WAITING_TRAINER, "xác nhận / từ chối");
         LocalDateTime now = LocalDateTime.now();
         if (e.getStageDeadline() != null && !now.isBefore(e.getStageDeadline())) {
@@ -205,9 +301,14 @@ public class RaceProposalService {
             e.setTrainerReasonCode(code);
             String reason = "HLV " + trainer.getFullName() + " từ chối: " + RaceNotifier.REJECT_REASONS.get(code)
                     + (e.getTrainerNote() != null ? " - " + e.getTrainerNote() : "");
-            slots.close(e, CompetitionEntry.TRAINER_REJECTED, reason, "TRAINER_REJECT_RACE", now,
-                    "<p>Nếu không đồng ý, bạn có thể gửi <b>khiếu nại</b> lên Quản lý CLB trên HorseTrack trước khi hết hạn đăng ký ("
-                            + fmt(c.registrationCloseAt()) + ").</p>");
+            e.setStatus(CompetitionEntry.OWNER_REVIEW);
+            e.setStageDeadline(RaceSlotAllocator.deadline(c, now, OWNER_REVIEW_DAYS));
+            e.setDeadlineReminded(false);
+            entryRepository.save(e);
+            notifier.audit("TRAINER_REJECT_RACE", CompetitionEntry.WAITING_TRAINER, e, reason);
+            notifier.notify(e.getOwner(), "[HorseTrack] Cần quyết định đề xuất " + RaceNotifier.code(e),
+                    "<p>" + esc(reason) + "</p><p>Đề xuất vẫn giữ suất. Vui lòng chọn giữ ngựa, đổi ngựa hoặc hủy trước <b>"
+                            + fmt(e.getStageDeadline()) + "</b>.</p>");
             return mapper.toDto(e);
         }
         // Kiểm tra lại điều kiện ngựa trước khi qua chặng 2
@@ -295,13 +396,13 @@ public class RaceProposalService {
     @Transactional
     public RaceProposalDTO complaint(Integer id, ComplaintDTO request) {
         User owner = currentUser();
+        ExternalCompetition c = lockCompetitionForEntry(id);
         CompetitionEntry e = findEntry(id);
         requireOwner(e, owner);
         requireStatus(e, CompetitionEntry.TRAINER_REJECTED, "khiếu nại");
         if (e.getComplaintStatus() != null) {
             throw new IllegalArgumentException("Đề xuất này đã được khiếu nại (" + e.getComplaintStatus() + ").");
         }
-        ExternalCompetition c = competitionRepository.findByIdForUpdate(e.getCompetition().getCompetitionId()).orElse(e.getCompetition());
         if (!RaceMapper.isOpen(c)) {
             throw new IllegalArgumentException("Giải đã hết hạn đăng ký, không thể khiếu nại.");
         }
@@ -321,13 +422,19 @@ public class RaceProposalService {
     @Transactional
     public RaceProposalDTO complaintDecision(Integer id, ComplaintDecisionDTO request) {
         User manager = currentUser();
+        ExternalCompetition c = lockCompetitionForEntry(id);
         CompetitionEntry e = findEntry(id);
         if (!CompetitionEntry.COMPLAINT_PENDING.equals(e.getComplaintStatus())) {
             throw new IllegalArgumentException("Đề xuất " + RaceNotifier.code(e) + " không có khiếu nại đang chờ xử lý.");
         }
-        ExternalCompetition c = competitionRepository.findByIdForUpdate(e.getCompetition().getCompetitionId()).orElse(e.getCompetition());
         LocalDateTime now = LocalDateTime.now();
         boolean accept = Boolean.TRUE.equals(request.getAccept());
+        if (accept && !RaceMapper.isOpen(c)) {
+            throw new IllegalArgumentException("Giải đã hết hạn đăng ký nên không thể khôi phục suất; chỉ có thể bác khiếu nại.");
+        }
+        if (accept && slots.holding(c.getCompetitionId()) >= c.getSlots()) {
+            throw new IllegalArgumentException("Giải đã đủ suất nên không thể khôi phục đề xuất; chỉ có thể bác khiếu nại.");
+        }
         e.setComplaintDecidedBy(manager);
         e.setComplaintDecidedAt(now);
         e.setComplaintDecisionNote(trimOrNull(request.getNote()));
@@ -340,9 +447,6 @@ public class RaceProposalService {
                             + esc(c.getCompetitionName()) + "</b>).</p>" + (e.getComplaintDecisionNote() != null ? "<p>Ghi chú: " + esc(e.getComplaintDecisionNote()) + "</p>" : ""));
             return mapper.toDto(e);
         }
-        if (!RaceMapper.isOpen(c)) {
-            throw new IllegalArgumentException("Giải đã hết hạn đăng ký nên không thể khôi phục suất; chỉ có thể bác khiếu nại.");
-        }
         requireNoOtherActive(e);
         List<String> fail = eligibility.failures(e.getHorse(), c);
         if (!fail.isEmpty()) {
@@ -350,16 +454,16 @@ public class RaceProposalService {
         }
         String before = e.getStatus();
         e.setComplaintStatus(CompetitionEntry.COMPLAINT_ACCEPTED);
-        // Giữ nguyên suất: quay lại chặng khám, không xếp lại hàng chờ (có thể tạm vượt số suất nếu suất đã được đôn cho người khác)
+        // Khôi phục khi còn suất và chuyển sang chặng khám.
         e.setStatus(CompetitionEntry.WAITING_VET_EXAM);
         e.setStageDeadline(RaceSlotAllocator.deadline(c, now, slots.getVetDays()));
         e.setDeadlineReminded(false);
         e.setClosedAt(null);
         e.setClosedReason(null);
         entryRepository.save(e);
-        notifier.audit("RACE_COMPLAINT_ACCEPTED", before, e, "giữ nguyên suất | " + (e.getComplaintDecisionNote() == null ? "" : e.getComplaintDecisionNote()));
+        notifier.audit("RACE_COMPLAINT_ACCEPTED", before, e, "khôi phục suất | " + (e.getComplaintDecisionNote() == null ? "" : e.getComplaintDecisionNote()));
         notifier.notify(e.getOwner(), "[HorseTrack] Khiếu nại đề xuất " + RaceNotifier.code(e) + " được chấp nhận",
-                "<p>Quản lý CLB đã chấp nhận khiếu nại. Ngựa <b>" + esc(e.getHorse().getHorseName()) + "</b> giữ nguyên suất ở giải <b>"
+                "<p>Quản lý CLB đã chấp nhận khiếu nại. Ngựa <b>" + esc(e.getHorse().getHorseName()) + "</b> được khôi phục suất ở giải <b>"
                         + esc(c.getCompetitionName()) + "</b> và chuyển sang chờ bác sĩ khám (hạn " + fmt(e.getStageDeadline()) + ").</p>");
         notifier.notify(e.getHorse().getAssignedTrainer(), "[HorseTrack] Quản lý CLB chấp nhận khiếu nại đề xuất " + RaceNotifier.code(e),
                 "<p>Đề xuất cho ngựa <b>" + esc(e.getHorse().getHorseName()) + "</b> thi giải <b>" + esc(c.getCompetitionName())
@@ -518,8 +622,17 @@ public class RaceProposalService {
     }
 
     private CompetitionEntry findEntry(Integer id) {
-        return entryRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đề xuất thi đấu với ID: " + id));
+        return entryRepository.findById(id).orElseThrow(() -> entryNotFound(id));
+    }
+
+    private ExternalCompetition lockCompetitionForEntry(Integer id) {
+        Integer competitionId = entryRepository.findCompetitionId(id).orElseThrow(() -> entryNotFound(id));
+        return competitionRepository.findByIdForUpdate(competitionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy giải đấu với ID: " + competitionId));
+    }
+
+    private static ResourceNotFoundException entryNotFound(Integer id) {
+        return new ResourceNotFoundException("Không tìm thấy đề xuất thi đấu với ID: " + id);
     }
 
     private User currentUser() {

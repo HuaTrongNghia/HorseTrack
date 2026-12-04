@@ -89,7 +89,7 @@ public class MedicalService {
     // 1. Hàm kích hoạt Khóa y tế (VetLock)
     @Transactional
     public void applyVetLock(VetLockRequestDTO dto) throws Exception {
-        Horse horse = horseRepository.findById(dto.getHorseId())
+        Horse horse = horseRepository.findByIdForUpdate(dto.getHorseId())
                 .orElseThrow(() -> new Exception("Không tìm thấy ngựa với ID: " + dto.getHorseId()));
 
         if (Boolean.TRUE.equals(horse.getIsLocked())) {
@@ -116,7 +116,7 @@ public class MedicalService {
     // 2. Hàm mở khóa y tế (Hồi phục)
     @Transactional
     public void releaseVetLock(Integer horseId) throws Exception {
-        Horse horse = horseRepository.findById(horseId)
+        Horse horse = horseRepository.findByIdForUpdate(horseId)
                 .orElseThrow(() -> new Exception("Không tìm thấy ngựa!"));
 
         if (!Boolean.TRUE.equals(horse.getIsLocked())) {

@@ -51,6 +51,9 @@ public class TrainingPlanPhase {
     private Integer sessionsPerWeek;
 
     // Ngưỡng nhịp tim của giai đoạn: buổi tập trong giai đoạn lấy làm ngưỡng mặc định
+    @Column(name = "min_heart_rate")
+    private Integer minHeartRate;
+
     @Column(name = "hr_limit_bpm")
     private Integer hrLimitBpm;
 }

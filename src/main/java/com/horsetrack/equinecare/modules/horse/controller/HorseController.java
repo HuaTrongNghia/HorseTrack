@@ -114,21 +114,21 @@ public class HorseController {
     // Club Manager phân công hoặc chuyển HLV. Mỗi HLV tối đa 5 ngựa. Không chuyển khi ngựa còn giáo án đang mở.
     @PutMapping("/{id}/assign-trainer")
     @PreAuthorize("hasAuthority('Club Manager')")
-    @Operation(summary = "Phân công HLV", description = "Gửi yêu cầu xác nhận. Mỗi HLV tối đa 5 ngựa. Chuyển từ HLV này sang HLV khác chỉ khi ngựa không còn giáo án đang mở (PENDING, ACTIVE, PAUSED). Phác đồ điều trị và thực đơn dinh dưỡng giữ theo ngựa.")
+    @Operation(summary = "Phân công HLV có hiệu lực ngay", description = "Quản lý áp dụng trực tiếp và báo HLV cũ/mới. Mỗi HLV tối đa 5 ngựa; ngựa không được có giáo án đang mở (PENDING, ACTIVE, PAUSED). Phác đồ và thực đơn giữ theo ngựa.")
     public ResponseEntity<ApiResponse<HorseResponseDTO>> assignTrainer(
             @PathVariable Integer id,
             @Valid @RequestBody com.horsetrack.equinecare.modules.horse.dto.HorseAssignTrainerRequestDTO request) {
         HorseResponseDTO response = horseService.assignTrainer(id, request);
-        return ResponseEntity.ok(ApiResponse.ok("Đã gửi yêu cầu xác nhận tới HLV. Ngựa chưa đổi người phụ trách cho đến khi HLV xác nhận.", response));
+        return ResponseEntity.ok(ApiResponse.ok("Đã phân công HLV, có hiệu lực ngay.", response));
     }
 
     // Club Manager bỏ phân công HLV (không cho phép khi ngựa còn giáo án chưa kết thúc)
     @DeleteMapping("/{id}/assign-trainer")
     @PreAuthorize("hasAuthority('Club Manager')")
-    @Operation(summary = "Bỏ phân công HLV", description = "Không bỏ được khi ngựa còn giáo án chưa kết thúc. HLV hiện tại vẫn phụ trách cho đến khi xác nhận.")
+    @Operation(summary = "Bỏ phân công HLV có hiệu lực ngay", description = "Quản lý áp dụng trực tiếp và báo HLV hiện tại. Không bỏ được khi ngựa còn giáo án chưa kết thúc.")
     public ResponseEntity<ApiResponse<HorseResponseDTO>> unassignTrainer(@PathVariable Integer id) {
         HorseResponseDTO response = horseService.unassignTrainer(id);
-        return ResponseEntity.ok(ApiResponse.ok("Đã gửi yêu cầu bỏ phân công. HLV hiện tại vẫn phụ trách cho đến khi xác nhận.", response));
+        return ResponseEntity.ok(ApiResponse.ok("Đã bỏ phân công HLV, có hiệu lực ngay.", response));
     }
 
     @DeleteMapping("/{id}")

@@ -101,14 +101,22 @@ public class SessionMonitorService {
             throw new IllegalArgumentException("Phiên cũ nhập theo giờ, không chuyển các lần đo cũ thành đoạn đường.");
         }
         LocalDateTime at = tracked ? LocalDateTime.now().withNano(0) : parseTime(request.getTime(), session);
-        int maxHr = readingView.maxHeartRate(session);
+        HeartRateRange heartRateRange = readingView.heartRateRange(session);
         BigDecimal maxSpeed = readingView.maxSpeedKmh(session);
         List<String> over = new ArrayList<>();
-        if (request.getHeartRate() > maxHr) {
-            over.add("nhịp tim " + request.getHeartRate() + " bpm vượt ngưỡng " + maxHr + " bpm");
+        List<String> codes = new ArrayList<>();
+        String heartRateCode = heartRateRange.alertReason(request.getHeartRate());
+        if (HeartRateRange.HEART_RATE_LOW.equals(heartRateCode)) {
+            over.add("nhịp tim " + request.getHeartRate() + " bpm thấp hơn ngưỡng cảnh báo "
+                    + (heartRateRange.min() - 5) + " bpm");
+            codes.add(heartRateCode);
+        } else if (HeartRateRange.HEART_RATE_HIGH.equals(heartRateCode)) {
+            over.add("nhịp tim " + request.getHeartRate() + " bpm vượt ngưỡng " + heartRateRange.max() + " bpm");
+            codes.add(heartRateCode);
         }
         if (request.getSpeedKmh().compareTo(maxSpeed) > 0) {
             over.add("tốc độ " + plain(request.getSpeedKmh()) + " km/h vượt ngưỡng " + plain(maxSpeed) + " km/h");
+            codes.add("SPEED_HIGH");
         }
         readingRepository.save(SessionReading.builder()
                 .session(session).readingPhase(SessionReading.PHASE_SESSION).recordedAt(at)
@@ -116,6 +124,8 @@ public class SessionMonitorService {
                 .segmentNo(segment == null ? null : segment.segmentNo())
                 .segmentStartM(segment == null ? null : segment.fromM())
                 .segmentEndM(segment == null ? null : segment.toM())
+                .minHeartRate(heartRateRange.min()).maxHeartRate(heartRateRange.max())
+                .alertReasonCodes(String.join(",", codes))
                 .thresholdExceeded(!over.isEmpty()).build());
         if (!over.isEmpty()) {
             String reason = String.join(", ", over);
@@ -140,13 +150,17 @@ public class SessionMonitorService {
         if (!TrainingPlanActivator.SESSION_PAUSED_PENDING_TRAINER.equalsIgnoreCase(session.getStatus())) {
             throw new IllegalArgumentException("Chỉ nhập nhịp tim hồi phục khi buổi tập đang tạm dừng chờ HLV (hiện tại: " + session.getStatus() + ").");
         }
+        HeartRateRange heartRateRange = readingView.heartRateRange(session);
+        String heartRateCode = heartRateRange.alertReason(request.getHeartRate());
         readingRepository.save(SessionReading.builder()
                 .session(session)
                 .readingPhase(SessionReading.PHASE_RECOVERY)
                 .recordedAt(session.getTotalDistanceM() == null ? parseTime(request.getTime(), session) : LocalDateTime.now().withNano(0))
                 .heartRateBpm(request.getHeartRate())
                 .speedKmh(BigDecimal.ZERO)
-                .thresholdExceeded(request.getHeartRate() >= readingView.maxHeartRate(session))
+                .minHeartRate(heartRateRange.min()).maxHeartRate(heartRateRange.max())
+                .alertReasonCodes(heartRateCode != null ? heartRateCode : "")
+                .thresholdExceeded(heartRateCode != null)
                 .build());
         return toDto(session);
     }
@@ -166,10 +180,13 @@ public class SessionMonitorService {
         checkNotLocked(session, "tiếp tục buổi tập");
 
         // So với ngưỡng đang áp dụng lúc tạm dừng (không dùng ngưỡng mới để tránh nới ngưỡng cho qua)
-        int maxHr = readingView.maxHeartRate(session);
-        if (request.getMaxHeartRate() != null && request.getMaxHeartRate() > maxHr) {
-            throw new IllegalArgumentException("Ngưỡng nhịp tim mới không được cao hơn ngưỡng lúc tạm dừng (" + maxHr + " bpm).");
+        HeartRateRange oldRange = readingView.heartRateRange(session);
+        int max = request.getMaxHeartRate() != null ? request.getMaxHeartRate() : oldRange.max();
+        if (max > oldRange.max()) {
+            throw new IllegalArgumentException("Ngưỡng nhịp tim mới không được cao hơn ngưỡng lúc tạm dừng (" + oldRange.max() + " bpm).");
         }
+        Integer min = request.getMinHeartRate() != null ? request.getMinHeartRate() : session.getMinHeartRate();
+        HeartRateRange range = HeartRateRange.resolve(min, max);
         if (!StringUtils.hasText(request.getNote())) {
             throw new IllegalArgumentException("Phải ghi nội dung điều chỉnh.");
         }
@@ -178,8 +195,8 @@ public class SessionMonitorService {
         TrainingPlan plan = session.getTrainingPlan();
         if (newIntensity != null && plan != null && session.getSessionDate() != null) {
             TrainingPlanPhases.phaseOn(plan, session.getSessionDate().toLocalDate()).ifPresent(ph -> {
-                java.time.LocalDate[] range = TrainingPlanPhases.rangeOf(plan, ph);
-                raceTrainingGuard.assertAllowed(horse, range[0], range[1], newIntensity, "điều chỉnh giai đoạn " + ph.getPhaseNo() + " lên");
+                LocalDate[] dates = TrainingPlanPhases.rangeOf(plan, ph);
+                raceTrainingGuard.assertAllowed(horse, dates[0], dates[1], newIntensity, "điều chỉnh giai đoạn " + ph.getPhaseNo() + " lên");
             });
         }
         if (request.getDistanceM() != null && session.getTotalDistanceM() != null) {
@@ -193,9 +210,11 @@ public class SessionMonitorService {
         if (StringUtils.hasText(request.getIntensity())) parts.add("cường độ " + request.getIntensity().trim());
         if (request.getDistanceM() != null) parts.add("cự ly " + request.getDistanceM() + " m");
         if (request.getTargetSpeedKmh() != null) parts.add("tốc độ mục tiêu " + plain(request.getTargetSpeedKmh()) + " km/h");
-        if (request.getMaxHeartRate() != null) {
-            parts.add("ngưỡng nhịp tim " + maxHr + " -> " + request.getMaxHeartRate() + " bpm");
-            session.setMaxHeartRate(request.getMaxHeartRate());
+        if (request.getMinHeartRate() != null || request.getMaxHeartRate() != null) {
+            parts.add("ngưỡng nhịp tim " + oldRange.min() + "–" + oldRange.max()
+                    + " -> " + range.min() + "–" + range.max() + " bpm");
+            if (request.getMinHeartRate() != null) session.setMinHeartRate(range.min());
+            if (request.getMaxHeartRate() != null) session.setMaxHeartRate(range.max());
         }
         StringBuilder adjust = new StringBuilder("HLV " + user.getFullName() + " cho tập tiếp");
         if (!parts.isEmpty()) adjust.append(" (").append(String.join(", ", parts)).append(")");
@@ -218,6 +237,7 @@ public class SessionMonitorService {
 
     public TrainingSessionDTO toDto(TrainingSession s) {
         List<SessionReading> list = readingView.load(List.of(s)).get(s.getSessionId());
+        HeartRateRange heartRateRange = readingView.heartRateRange(s);
         return TrainingSessionDTO.builder()
                 .sessionId(s.getSessionId())
                 .sessionDate(s.getSessionDate())
@@ -226,7 +246,8 @@ public class SessionMonitorService {
                 .notes(SessionEvaluationHelper.removeEvaluation(s.getNotes()))
                 .assignedToId(s.getAssignedTo() != null ? s.getAssignedTo().getUserId() : null)
                 .assignedToName(s.getAssignedTo() != null ? s.getAssignedTo().getFullName() : null)
-                .maxHeartRate(readingView.maxHeartRate(s))
+                .minHeartRate(heartRateRange.min())
+                .maxHeartRate(heartRateRange.max())
                 .maxSpeedKmh(readingView.maxSpeedKmh(s))
                 .totalDistanceM(s.getTotalDistanceM())
                 .targetSpeedKmh(s.getTargetSpeedKmh())
@@ -241,7 +262,7 @@ public class SessionMonitorService {
                 .build();
     }
 
-    private static void applyPhaseAdjustment(TrainingSession session, SessionResumeRequestDTO request) {
+    private void applyPhaseAdjustment(TrainingSession session, SessionResumeRequestDTO request) {
         TrainingPlan plan = session.getTrainingPlan();
         if (plan == null || session.getSessionDate() == null) {
             return;
@@ -254,15 +275,27 @@ public class SessionMonitorService {
             if (request.getDistanceM() != null) {
                 ph.setDistanceM(BigDecimal.valueOf(request.getDistanceM()));
             }
-            if (request.getMaxHeartRate() != null) {
-                ph.setHrLimitBpm(request.getMaxHeartRate());
+            boolean adjustHeartRate = request.getMinHeartRate() != null || request.getMaxHeartRate() != null;
+            if (adjustHeartRate) {
+                Integer min = request.getMinHeartRate() != null ? request.getMinHeartRate() : ph.getMinHeartRate();
+                Integer max = request.getMaxHeartRate() != null ? request.getMaxHeartRate() : ph.getHrLimitBpm();
+                HeartRateRange.resolve(min, max != null ? max : readingView.defaultMaxHeartRate());
+                ph.setMinHeartRate(min);
+                ph.setHrLimitBpm(max);
             }
             if (request.getTargetSpeedKmh() != null) ph.setTargetSpeedKmh(request.getTargetSpeedKmh());
             for (TrainingSession next : plan.getSessions()) {
                 if (next.getSessionDate() == null || next.getStartedAt() != null
+                        || next.getSessionDate().isBefore(session.getSessionDate())
                         || !("PENDING".equalsIgnoreCase(next.getStatus()) || "CONFIRMED".equalsIgnoreCase(next.getStatus()))) continue;
                 if (TrainingPlanPhases.phaseOn(plan, next.getSessionDate().toLocalDate()).orElse(null) != ph) continue;
-                if (request.getMaxHeartRate() != null) next.setMaxHeartRate(request.getMaxHeartRate());
+                if (adjustHeartRate) {
+                    Integer min = request.getMinHeartRate() != null ? request.getMinHeartRate() : next.getMinHeartRate();
+                    int max = request.getMaxHeartRate() != null ? request.getMaxHeartRate() : readingView.maxHeartRate(next);
+                    HeartRateRange.resolve(min, max);
+                    if (request.getMinHeartRate() != null) next.setMinHeartRate(min);
+                    if (request.getMaxHeartRate() != null) next.setMaxHeartRate(max);
+                }
                 if (request.getDistanceM() != null || request.getTargetSpeedKmh() != null) SessionDistanceTracking.initialize(next);
             }
         });

@@ -31,6 +31,14 @@ public class SessionReadingView {
         return s.getMaxHeartRate() != null ? s.getMaxHeartRate() : defaultMaxHeartRate;
     }
 
+    public int defaultMaxHeartRate() {
+        return defaultMaxHeartRate;
+    }
+
+    public HeartRateRange heartRateRange(TrainingSession s) {
+        return HeartRateRange.resolve(s.getMinHeartRate(), maxHeartRate(s));
+    }
+
     public BigDecimal maxSpeedKmh(TrainingSession s) {
         return s.getMaxSpeedKmh() != null ? s.getMaxSpeedKmh() : defaultMaxSpeedKmh;
     }
@@ -56,6 +64,7 @@ public class SessionReadingView {
     }
 
     public static SessionReadingDTO toDto(SessionReading r) {
+        String reasons = r.getAlertReasonCodes();
         return SessionReadingDTO.builder()
                 .readingId(r.getReadingId())
                 .time(r.getRecordedAt() != null ? r.getRecordedAt().format(HHMM) : null)
@@ -66,6 +75,9 @@ public class SessionReadingView {
                 .segmentStartM(r.getSegmentStartM())
                 .segmentEndM(r.getSegmentEndM())
                 .thresholdExceeded(r.getThresholdExceeded())
+                .minHeartRate(r.getMinHeartRate())
+                .maxHeartRate(r.getMaxHeartRate())
+                .alertReasons(reasons == null ? null : reasons.isEmpty() ? List.of() : List.of(reasons.split(",")))
                 .build();
     }
 
@@ -77,9 +89,15 @@ public class SessionReadingView {
                 .thenComparing(SessionReading::getRecordedAt, Comparator.nullsFirst(Comparator.naturalOrder())))
                 .orElseThrow();
         boolean exceeded = latest.getThresholdExceeded() != null ? latest.getThresholdExceeded()
-                : latest.getHeartRateBpm() > maxHeartRate(session)
-                || (latest.getSpeedKmh() != null && latest.getSpeedKmh().compareTo(maxSpeedKmh(session)) > 0);
+                : exceedsFallbackThreshold(session, latest);
         if (exceeded) return "EXCEEDED";
         return SessionReading.PHASE_RECOVERY.equals(latest.getReadingPhase()) ? "RECOVERED" : "NORMAL";
+    }
+
+    private boolean exceedsFallbackThreshold(TrainingSession session, SessionReading reading) {
+        int max = reading.getMaxHeartRate() != null ? reading.getMaxHeartRate() : maxHeartRate(session);
+        return reading.getHeartRateBpm() > max
+                || (reading.getMinHeartRate() != null && reading.getHeartRateBpm() < reading.getMinHeartRate() - 5)
+                || (reading.getSpeedKmh() != null && reading.getSpeedKmh().compareTo(maxSpeedKmh(session)) > 0);
     }
 }

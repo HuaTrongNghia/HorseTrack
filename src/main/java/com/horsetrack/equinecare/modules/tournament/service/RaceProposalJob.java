@@ -35,12 +35,15 @@ public class RaceProposalJob {
 
     private static final Map<String, String> EXPIRED = Map.of(
             CompetitionEntry.WAITING_TRAINER, CompetitionEntry.TRAINER_EXPIRED,
+            CompetitionEntry.OWNER_REVIEW, CompetitionEntry.OWNER_EXPIRED,
             CompetitionEntry.WAITING_VET_EXAM, CompetitionEntry.VET_EXPIRED,
             CompetitionEntry.WAITING_PAYMENT, CompetitionEntry.PAYMENT_EXPIRED);
     private static final Map<String, String> STAGE = Map.of(
             CompetitionEntry.WAITING_TRAINER, "HLV xác nhận",
+            CompetitionEntry.OWNER_REVIEW, "chủ ngựa quyết định",
             CompetitionEntry.WAITING_VET_EXAM, "bác sĩ khám tiền thi đấu",
             CompetitionEntry.WAITING_PAYMENT, "thanh toán lệ phí");
+    // OWNER_REVIEW giữ chỗ để chủ ngựa vẫn có thể đổi sang ngựa đủ điều kiện.
     private static final List<String> RECHECK = List.of(CompetitionEntry.WAITLISTED, CompetitionEntry.WAITING_TRAINER,
             CompetitionEntry.WAITING_VET_EXAM, CompetitionEntry.WAITING_PAYMENT);
 
@@ -76,9 +79,9 @@ public class RaceProposalJob {
         r.put("reminded", 0);
         r.put("promoted", 0);
         r.put("noSlot", 0);
-        for (ExternalCompetition c : competitionRepository.findByStatusOrderByStartDateAsc(ExternalCompetition.PUBLISHED)) {
-            if (Boolean.TRUE.equals(c.getIsFinished())) continue; // đã kết thúc: không còn đề xuất đang chạy
-            Integer cid = c.getCompetitionId();
+        for (Integer cid : competitionRepository.findIdsByStatus(ExternalCompetition.PUBLISHED)) {
+            ExternalCompetition c = competitionRepository.findByIdForUpdate(cid).orElse(null);
+            if (c == null || !ExternalCompetition.PUBLISHED.equals(c.getStatus()) || Boolean.TRUE.equals(c.getIsFinished())) continue;
 
             for (CompetitionEntry e : entries(cid, CompetitionEntry.IN_STAGE)) {
                 if (e.getStageDeadline() == null || now.isBefore(e.getStageDeadline())) continue;
@@ -92,7 +95,7 @@ public class RaceProposalJob {
             for (CompetitionEntry e : entries(cid, RECHECK)) {
                 if (!RECHECK.contains(e.getStatus())) continue; // đã bị đóng ở bước trên / do đôn hàng chờ
                 if (e.getInvoice() != null && RaceSlotAllocator.hasLiveTransaction(e.getInvoice())) continue;
-                // HLV đã xác nhận thì việc đổi / bỏ HLV phụ trách không làm mất suất
+                // Sau khi chuyển sang chờ khám, đổi / bỏ HLV phụ trách không làm mất suất.
                 Set<String> ignore = CompetitionEntry.TRAINER_CONFIRMED.contains(e.getStatus()) ? Set.of("HAS_TRAINER") : Set.of();
                 List<String> fail = eligibility.failures(e.getHorse(), c, ignore);
                 if (!fail.isEmpty()) {

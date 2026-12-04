@@ -12,6 +12,7 @@ import com.horsetrack.equinecare.modules.training.entity.TrainingSession;
 import com.horsetrack.equinecare.modules.training.repository.TrainingPlanRepository;
 import com.horsetrack.equinecare.modules.training.service.OwnerTrainingService;
 import com.horsetrack.equinecare.modules.training.service.SessionEvaluationHelper;
+import com.horsetrack.equinecare.modules.training.service.SessionReadingView;
 import com.horsetrack.equinecare.modules.training.service.TrainingPlanActivator;
 import com.horsetrack.equinecare.modules.training.service.TrainingPlanPhases;
 import lombok.RequiredArgsConstructor;
@@ -34,6 +35,7 @@ public class OwnerTrainingServiceImpl implements OwnerTrainingService {
     private final HorseRepository horseRepository;
     private final TrainingPlanRepository trainingPlanRepository;
     private final UserRepository userRepository;
+    private final SessionReadingView sessionReadingView;
 
     private User getLoggedInUser() {
         String username = SecurityContextHolder.getContext().getAuthentication().getName();
@@ -130,7 +132,7 @@ public class OwnerTrainingServiceImpl implements OwnerTrainingService {
                 .status(plan.getStatus())
                 .progress(progress)
                 .delayNote(delay)
-                .phases(TrainingPlanPhases.toDtos(plan))
+                .phases(TrainingPlanPhases.toDtos(plan, sessionReadingView.defaultMaxHeartRate()))
                 .sessions(sessionDTOs)
                 .build();
     }

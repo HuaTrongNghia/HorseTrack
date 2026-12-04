@@ -13,7 +13,6 @@ public class SupplierDTO {
     private Integer supplierId;
     private String supplierName;
     private String contactPhone;
-    private String contactEmail;
     private String address;
     private Boolean isActive;
 }

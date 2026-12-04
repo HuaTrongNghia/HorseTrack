@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 import java.time.LocalDate;
 
 /**
- * An toàn giáo án trước giải: ngựa có đề xuất đã được HLV xác nhận (WAITING_VET_EXAM trở đi) thì trong 7 ngày trước
+ * An toàn giáo án trước giải: ngựa có đề xuất đã chuyển sang chờ khám (WAITING_VET_EXAM trở đi) thì trong 7 ngày trước
  * ngày thi (tính cả ngày thi) không được giao giáo án / phân công buổi tập cường độ Cao.
  */
 @Component
@@ -38,7 +38,7 @@ public class RaceTrainingGuard {
             LocalDate race = e.getCompetition().getStartDate();
             LocalDate windowStart = race.minusDays(SAFE_DAYS);
             if (!to.isBefore(windowStart) && !from.isAfter(race)) {
-                throw new IllegalArgumentException("Không thể " + action + " cường độ Cao: ngựa " + horse.getHorseName() + " đã được HLV xác nhận thi giải "
+                throw new IllegalArgumentException("Không thể " + action + " cường độ Cao: ngựa " + horse.getHorseName() + " đang chuẩn bị thi giải "
                         + e.getCompetition().getCompetitionName() + " ngày " + race + " (đề xuất " + RaceNotifier.code(e) + ", "
                         + RaceNotifier.label(e.getStatus()) + "). Trong " + SAFE_DAYS + " ngày trước ngày thi (từ " + windowStart + " đến " + race
                         + ") chỉ được tập cường độ Thấp hoặc Trung bình.");

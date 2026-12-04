@@ -28,6 +28,9 @@ public class TrainingSessionCreateRequestDTO {
     @NotNull(message = "Phải chọn nhân viên (Groom/Trainer) để gán việc")
     private Integer assignedToId;
 
+    @jakarta.validation.constraints.Min(value = 1, message = "Ngưỡng nhịp tim dưới phải lớn hơn 0")
+    private Integer minHeartRate;
+
     // Ngưỡng của buổi tập; bỏ trống thì dùng mặc định (app.training.default-max-heart-rate / default-max-speed-kmh)
     @jakarta.validation.constraints.Min(value = 60, message = "Ngưỡng nhịp tim tối thiểu 60 bpm")
     @jakarta.validation.constraints.Max(value = 300, message = "Ngưỡng nhịp tim tối đa 300 bpm")

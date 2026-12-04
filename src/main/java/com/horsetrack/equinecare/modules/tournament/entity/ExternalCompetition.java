@@ -25,6 +25,7 @@ public class ExternalCompetition {
     public static final String DRAFT = "DRAFT";
     public static final String PUBLISHED = "PUBLISHED";
     public static final String FINISHED = "FINISHED";
+    public static final int DEFAULT_MIN_SLOTS = 3;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -52,7 +53,7 @@ public class ExternalCompetition {
     @Column(name = "race_distance_m", nullable = false, precision = 10, scale = 2)
     private BigDecimal raceDistanceM;
 
-    @Column(name = "standard_entry_fee", nullable = false, precision = 18, scale = 2)
+    @Column(name = "standard_entry_fee", nullable = false, precision = 12, scale = 2)
     private BigDecimal standardEntryFee;
 
     @Column(name = "entry_conditions", length = 500)
@@ -85,6 +86,9 @@ public class ExternalCompetition {
     @Column(name = "slots", nullable = false)
     private Integer slots;
 
+    @Column(name = "min_slots")
+    private Integer minSlots;
+
     @Column(name = "tournament_status", nullable = false, length = 20)
     private String status;
 
@@ -98,6 +102,13 @@ public class ExternalCompetition {
     @MapKeyColumn(name = "rank_no")
     @Column(name = "amount", nullable = false, precision = 18, scale = 2)
     private Map<Integer, BigDecimal> prizes = new HashMap<>();
+
+    public int effectiveMinSlots() {
+        if (minSlots != null) {
+            return minSlots;
+        }
+        return slots == null ? DEFAULT_MIN_SLOTS : Math.min(DEFAULT_MIN_SLOTS, slots);
+    }
 
     /** Thời điểm hết hạn đăng ký chung: cuối ngày registrationDeadline (không có thì đầu ngày thi). Không hạn chặng nào vượt quá mốc này. */
     /** Đã thi xong: Quản lý CLB đã kết thúc giải hoặc đã đến ngày thi */

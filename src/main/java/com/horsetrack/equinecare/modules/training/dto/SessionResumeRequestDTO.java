@@ -19,6 +19,9 @@ public class SessionResumeRequestDTO {
     @jakarta.validation.constraints.DecimalMax(value = "100.0", message = "Tốc độ mục tiêu tối đa 100 km/h")
     private java.math.BigDecimal targetSpeedKmh;
 
+    @jakarta.validation.constraints.Min(value = 1, message = "Ngưỡng nhịp tim dưới phải lớn hơn 0")
+    private Integer minHeartRate;
+
     // Ngưỡng nhịp tim mới cho phần còn lại của buổi tập; bỏ trống = giữ ngưỡng cũ
     @Min(value = 60, message = "Ngưỡng nhịp tim tối thiểu 60 bpm") @Max(value = 300, message = "Ngưỡng nhịp tim tối đa 300 bpm")
     private Integer maxHeartRate;

@@ -31,6 +31,7 @@ public class TournamentDTO {
     private BigDecimal maxWeightKg;
     private List<String> allowedBreeds;
     private Integer slots;
+    private Integer minSlots;
     private List<PrizeDTO> prizes;
     /** DRAFT, PUBLISHED, FINISHED */
     private String status;

@@ -23,6 +23,7 @@ public class TrainingSessionDTO {
     private String evaluationComment;
     private String evaluatedBy;
     private String evaluatedAt;
+    private Integer minHeartRate;
     private Integer maxHeartRate;
     private java.math.BigDecimal maxSpeedKmh;
     private java.math.BigDecimal totalDistanceM;

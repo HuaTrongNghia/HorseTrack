@@ -14,6 +14,19 @@ import java.util.Optional;
 @Repository
 public interface CompetitionEntryRepository extends JpaRepository<CompetitionEntry, Integer> {
 
+    @Query("SELECT e.competition.competitionId FROM CompetitionEntry e WHERE e.entryId = :id")
+    Optional<Integer> findCompetitionId(@Param("id") Integer id);
+
+    @Query("SELECT e.horse.horseId FROM CompetitionEntry e WHERE e.entryId = :id")
+    Optional<Integer> findHorseId(@Param("id") Integer id);
+
+    @Query("SELECT DISTINCT e.competition.competitionId FROM CompetitionEntry e WHERE e.horse.horseId = :horseId "
+            + "AND e.status IN :statuses ORDER BY e.competition.competitionId")
+    List<Integer> findActiveCompetitionIdsByHorse(@Param("horseId") Integer horseId, @Param("statuses") Collection<String> statuses);
+
+    Optional<CompetitionEntry> findByHorse_HorseIdAndCompetition_CompetitionIdAndStatusIn(
+            Integer horseId, Integer competitionId, Collection<String> statuses);
+
     List<CompetitionEntry> findAllByOrderByProposedAtDesc();
 
     List<CompetitionEntry> findByHorse_AssignedTrainer_UserIdOrderByProposedAtDesc(Integer trainerId);
@@ -23,8 +36,6 @@ public interface CompetitionEntryRepository extends JpaRepository<CompetitionEnt
     List<CompetitionEntry> findByStatusInOrderByProposedAtAsc(Collection<String> statuses);
 
     List<CompetitionEntry> findByVetPassedIsNotNullOrderByVetCheckedAtDesc();
-
-    List<CompetitionEntry> findByHorse_HorseIdOrderByProposedAtDesc(Integer horseId);
 
     Optional<CompetitionEntry> findByEntryCode(String entryCode);
 

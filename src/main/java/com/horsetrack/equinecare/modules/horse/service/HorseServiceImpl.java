@@ -246,48 +246,36 @@ public class HorseServiceImpl implements HorseService {
     @Override
     @Transactional
     public HorseResponseDTO unassignTrainer(Integer horseId) {
-        Horse horse = findHorse(horseId);
+        Horse horse = lockTrainerAssignment(horseId, null);
         User previous = horse.getAssignedTrainer();
         if (previous == null) {
             throw new IllegalArgumentException("Ngựa " + horse.getHorseName() + " chưa được phân công HLV.");
         }
         assertNoOpenPlan(horse);
-        assignmentRequests.openTrainerRelease(horse, previous, currentUser());
-        return mapToResponseDTO(horse);
-    }
-
-    @Override
-    @Transactional
-    public HorseResponseDTO applyTrainerRelease(Integer horseId) {
-        Horse horse = findHorse(horseId);
-        User previous = horse.getAssignedTrainer();
-        if (previous == null) {
-            throw new IllegalArgumentException("Ngựa " + horse.getHorseName() + " chưa được phân công HLV.");
-        }
-        assertNoOpenPlan(horse);
+        assignmentRequests.cancelTrainerRequestsForHorse(horseId);
         horse.setAssignedTrainer(null);
         horseRepository.save(horse);
         auditTrail.record("UNASSIGN_TRAINER", "Horses", "assigned_trainer_id=" + previous.getUserId(),
                 "assigned_trainer_id=null | ngựa " + horse.getHorseName() + " (horse_id=" + horse.getHorseId() + ")");
-        // Không mail — HLV vừa tự xác nhận bỏ trên app.
+        String message = "Quản lý đã bỏ phân công HLV " + previous.getFullName() + " khỏi ngựa " + horse.getHorseName() + ".";
+        appNotifications.push(previous, "TRAINER_ASSIGNMENT", "Đã bàn giao ngựa " + horse.getHorseName(), message, "/trainer");
+        appNotifications.push(currentUser(), "TRAINER_ASSIGNMENT", "Đã bỏ phân công HLV", message, "/manager");
         return mapToResponseDTO(horse);
+    }
+
+    @Override
+    public HorseResponseDTO applyTrainerRelease(Integer horseId) {
+        throw new IllegalArgumentException("Phân công HLV do quản lý áp dụng trực tiếp, không còn bước HLV xác nhận.");
     }
 
     @Override
     @Transactional
     public HorseResponseDTO assignTrainer(Integer horseId, HorseAssignTrainerRequestDTO request) {
-        PreparedTrainer prepared = prepareTrainer(horseId, request.getTrainerId(), false);
-        assignmentRequests.openTrainerHorse(prepared.horse, prepared.trainer, prepared.previous, currentUser());
-        return mapToResponseDTO(prepared.horse);
-    }
-
-    @Override
-    @Transactional
-    public HorseResponseDTO applyTrainerAssignment(Integer horseId, Integer trainerId) {
-        PreparedTrainer prepared = prepareTrainer(horseId, trainerId, true);
+        PreparedTrainer prepared = prepareTrainer(horseId, request.getTrainerId());
         Horse horse = prepared.horse;
         User trainer = prepared.trainer;
         User previous = prepared.previous;
+        assignmentRequests.cancelTrainerRequestsForHorse(horseId);
         horse.setAssignedTrainer(trainer);
         horseRepository.save(horse);
 
@@ -298,13 +286,19 @@ public class HorseServiceImpl implements HorseService {
                 "assigned_trainer_id=" + trainer.getUserId() + " | ngựa " + horse.getHorseName() + " (horse_id=" + horse.getHorseId()
                         + ") | phác đồ và thực đơn giữ theo ngựa");
 
-        // HLV mới vừa tự xác nhận → không spam mail/chuông. Chỉ báo HLV cũ qua chuông.
+        String message = "Quản lý đã phân công HLV " + trainer.getFullName() + " phụ trách ngựa " + horse.getHorseName()
+                + (previous == null ? "." : ", tiếp nhận từ HLV " + previous.getFullName() + ".") + " Phân công có hiệu lực ngay.";
         if (previous != null) {
-            notifyTrainerBell(previous, "Ngựa " + horse.getHorseName() + " đã chuyển sang HLV khác",
-                    "HLV " + trainer.getFullName() + " đã xác nhận nhận ngựa " + horse.getHorseName()
-                            + ". Bạn không còn phụ trách ngựa này.");
+            appNotifications.push(previous, "TRAINER_ASSIGNMENT", "Đã bàn giao ngựa " + horse.getHorseName(), message, "/trainer");
         }
+        appNotifications.push(trainer, "TRAINER_ASSIGNMENT", "Đã nhận phụ trách ngựa " + horse.getHorseName(), message, "/trainer");
+        appNotifications.push(currentUser(), "TRAINER_ASSIGNMENT", "Đã phân công HLV", message, "/manager");
         return mapToResponseDTO(horse);
+    }
+
+    @Override
+    public HorseResponseDTO applyTrainerAssignment(Integer horseId, Integer trainerId) {
+        throw new IllegalArgumentException("Phân công HLV do quản lý áp dụng trực tiếp, không còn bước HLV xác nhận.");
     }
 
     // Giáo án đang mở (chờ chạy, đang chạy, tạm dừng) của ngựa; null nếu không có
@@ -327,27 +321,20 @@ public class HorseServiceImpl implements HorseService {
         }
     }
 
-    /**
-     * @param confirming true khi HLV xác nhận: chỉ đếm ngựa đang phụ trách thật.
-     *                   false khi quản lý gửi yêu cầu: yêu cầu bỏ ngựa đang chờ được tính là sắp trống chỗ.
-     */
-    private void assertTrainerCapacity(User trainer, Horse horse, boolean confirming) {
+    private void assertTrainerCapacity(User trainer, Horse horse) {
         if (horse.getAssignedTrainer() != null && trainer.getUserId().equals(horse.getAssignedTrainer().getUserId())) {
             return;
         }
         long assigned = horseRepository.countByAssignedTrainer_UserId(trainer.getUserId());
-        int incoming = confirming ? 0 : assignmentRequests.pendingIncomingHorses(trainer.getUserId(), horse.getHorseId());
-        int freeing = confirming ? 0 : assignmentRequests.pendingReleases(trainer.getUserId());
-        long used = assigned + incoming - freeing;
-        if (used >= MAX_HORSES_PER_TRAINER) {
+        if (assigned >= MAX_HORSES_PER_TRAINER) {
             throw new IllegalArgumentException("HLV " + trainer.getFullName() + " đã đủ " + MAX_HORSES_PER_TRAINER
                     + " ngựa (đang phụ trách " + assigned + "). Mỗi HLV chỉ quản lý tối đa " + MAX_HORSES_PER_TRAINER
-                    + " ngựa. Hãy bỏ bớt ngựa và chờ HLV xác nhận trước khi phân công thêm.");
+                    + " ngựa. Hãy bỏ bớt ngựa trước khi phân công thêm.");
         }
     }
 
-    private PreparedTrainer prepareTrainer(Integer horseId, Integer trainerId, boolean confirming) {
-        Horse horse = findHorse(horseId);
+    private PreparedTrainer prepareTrainer(Integer horseId, Integer trainerId) {
+        Horse horse = lockTrainerAssignment(horseId, trainerId);
         if (horse.getStall() == null) {
             throw new IllegalArgumentException("Ngựa " + horse.getHorseName() + " chưa được duyệt và cấp chuồng, chưa thể phân công HLV.");
         }
@@ -364,11 +351,30 @@ public class HorseServiceImpl implements HorseService {
         if (previous != null && previous.getUserId().equals(trainer.getUserId())) {
             throw new IllegalArgumentException("Ngựa " + horse.getHorseName() + " đã được phân công cho " + trainer.getFullName() + ".");
         }
-        if (previous != null) {
-            assertNoOpenPlan(horse);
-        }
-        assertTrainerCapacity(trainer, horse, confirming);
+        assertNoOpenPlan(horse);
+        assertTrainerCapacity(trainer, horse);
         return new PreparedTrainer(horse, trainer, previous);
+    }
+
+    private Horse lockTrainerAssignment(Integer horseId, Integer targetTrainerId) {
+        Horse snapshot = findHorse(horseId);
+        Integer previousId = snapshot.getAssignedTrainer() == null ? null : snapshot.getAssignedTrainer().getUserId();
+        // All assignment writers take trainer locks first so the capacity count cannot race another assignment.
+        var trainerIds = new java.util.TreeSet<Integer>();
+        if (previousId != null) trainerIds.add(previousId);
+        if (targetTrainerId != null) trainerIds.add(targetTrainerId);
+        for (Integer id : trainerIds) {
+            User trainer = userRepository.findByIdForUpdate(id)
+                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy HLV #" + id));
+            entityManager.refresh(trainer);
+        }
+        Horse horse = findHorseForUpdate(horseId);
+        entityManager.refresh(horse);
+        Integer actualPrevious = horse.getAssignedTrainer() == null ? null : horse.getAssignedTrainer().getUserId();
+        if (!java.util.Objects.equals(previousId, actualPrevious)) {
+            throw new jakarta.persistence.OptimisticLockException("Phân công vừa thay đổi; vui lòng tải lại trước khi thao tác.");
+        }
+        return horse;
     }
 
     // Kết quả duyệt hồ sơ: chuông + email cho chủ ngựa (lỗi gửi email không làm hỏng việc duyệt)
@@ -689,7 +695,8 @@ public class HorseServiceImpl implements HorseService {
     @Override
     @Transactional
     public HorseResponseDTO updateHorse(Integer horseId, HorseUpdateRequestDTO request) {
-        Horse horse = findHorse(horseId);
+        Horse horse = findHorseForUpdate(horseId);
+        entityManager.refresh(horse);
         horseAccessGuard.checkAssigned(horse);
         if (request.getWeightKg() != null) {
             horse.setWeightKg(request.getWeightKg());
@@ -726,7 +733,7 @@ public class HorseServiceImpl implements HorseService {
     @Override
     @Transactional
     public void lockHorseTraining(Integer horseId, String reason) {
-        Horse horse = findHorse(horseId);
+        Horse horse = findHorseForUpdate(horseId);
         horse.setIsLocked(true);
         horseRepository.save(horse);
     }

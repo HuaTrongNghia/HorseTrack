@@ -66,9 +66,18 @@ public class RaceProposalController {
 
     @PutMapping("/{id}/trainer-decision")
     @PreAuthorize("hasAuthority('Trainer')")
-    @Operation(summary = "HLV xác nhận / từ chối", description = "{approve, reasonCode, note}. Xác nhận: sang WAITING_VET_EXAM (bác sĩ khám trong 3 ngày). Từ chối bắt buộc reasonCode (GET /race-proposals/reject-reasons), mất suất và đôn hàng chờ.")
+    @Operation(summary = "HLV xác nhận / từ chối", description = "{approve, reasonCode, note}. Xác nhận: sang WAITING_VET_EXAM. Từ chối bắt buộc reasonCode, giữ suất ở OWNER_REVIEW để chủ ngựa quyết định.")
     public ResponseEntity<ApiResponse<RaceProposalDTO>> trainerDecision(@PathVariable Integer id, @Valid @RequestBody TrainerDecisionDTO request) {
         RaceProposalDTO dto = raceProposalService.trainerDecision(id, request);
+        return ResponseEntity.ok(ApiResponse.ok("Đề xuất chuyển sang: " + dto.getStatusLabel(), dto));
+    }
+
+    @PutMapping("/{id}/owner-decision")
+    @PreAuthorize("hasAuthority('Horse Owner')")
+    @Operation(summary = "Chủ ngựa quyết định sau khi HLV từ chối",
+            description = "{action: KEEP | CHANGE | CANCEL, horseId}. CHANGE yêu cầu horseId mới và trả về đề xuất thay thế.")
+    public ResponseEntity<ApiResponse<RaceProposalDTO>> ownerDecision(@PathVariable Integer id, @Valid @RequestBody OwnerRaceDecisionDTO request) {
+        RaceProposalDTO dto = raceProposalService.ownerDecision(id, request);
         return ResponseEntity.ok(ApiResponse.ok("Đề xuất chuyển sang: " + dto.getStatusLabel(), dto));
     }
 
@@ -81,7 +90,7 @@ public class RaceProposalController {
 
     @PutMapping("/{id}/complaint-decision")
     @PreAuthorize("hasAuthority('Club Manager')")
-    @Operation(summary = "Quản lý CLB duyệt khiếu nại", description = "{accept, note}. Chấp nhận: đề xuất về WAITING_VET_EXAM và giữ nguyên suất. Bác: giữ TRAINER_REJECTED.")
+    @Operation(summary = "Quản lý CLB duyệt khiếu nại", description = "{accept, note}. Chấp nhận khi còn suất: đề xuất về WAITING_VET_EXAM. Bác: giữ TRAINER_REJECTED.")
     public ResponseEntity<ApiResponse<RaceProposalDTO>> complaintDecision(@PathVariable Integer id, @Valid @RequestBody ComplaintDecisionDTO request) {
         RaceProposalDTO dto = raceProposalService.complaintDecision(id, request);
         return ResponseEntity.ok(ApiResponse.ok(Boolean.TRUE.equals(request.getAccept()) ? "Đã chấp nhận khiếu nại" : "Đã bác khiếu nại", dto));

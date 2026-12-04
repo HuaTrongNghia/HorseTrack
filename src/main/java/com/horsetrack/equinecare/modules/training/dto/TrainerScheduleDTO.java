@@ -25,6 +25,7 @@ public class TrainerScheduleDTO {
     private String evaluatedBy;
     private String evaluatedAt;
     private String notes;
+    private Integer minHeartRate;
     private Integer maxHeartRate;
     private java.math.BigDecimal maxSpeedKmh;
     private java.math.BigDecimal totalDistanceM;

@@ -1,6 +1,7 @@
 package com.horsetrack.equinecare.modules.tournament.service;
 
 import com.horsetrack.equinecare.modules.horse.entity.Horse;
+import com.horsetrack.equinecare.modules.tournament.dto.OwnerRaceDecisionDTO;
 import com.horsetrack.equinecare.modules.tournament.dto.PrizeDTO;
 import com.horsetrack.equinecare.modules.tournament.dto.RaceProposalDTO;
 import com.horsetrack.equinecare.modules.tournament.dto.TournamentDTO;
@@ -11,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -27,8 +29,17 @@ public class RaceMapper {
 
     /** Còn nhận đề xuất: đã công bố, chưa kết thúc và chưa hết hạn đăng ký chung */
     public static boolean isOpen(ExternalCompetition c) {
+        return isOpen(c, LocalDateTime.now());
+    }
+
+    private static boolean isOpen(ExternalCompetition c, LocalDateTime now) {
         return ExternalCompetition.PUBLISHED.equals(c.getStatus()) && !Boolean.TRUE.equals(c.getIsFinished())
-                && LocalDateTime.now().isBefore(c.registrationCloseAt());
+                && now.isBefore(c.registrationCloseAt());
+    }
+
+    static boolean canOwnerDecide(CompetitionEntry entry, LocalDateTime now) {
+        return CompetitionEntry.OWNER_REVIEW.equals(entry.getStatus()) && entry.getStageDeadline() != null
+                && now.isBefore(entry.getStageDeadline()) && isOpen(entry.getCompetition(), now);
     }
 
     /** Nhãn trạng thái; giải đã kết thúc nhưng chưa nhập đủ kết quả hiện "Đã thi xong - chờ nhập kết quả" */
@@ -60,6 +71,7 @@ public class RaceMapper {
                 .maxWeightKg(c.getMaxWeightKg())
                 .allowedBreeds(HorseEligibilityService.breeds(c.getAllowedBreeds()))
                 .slots(c.getSlots())
+                .minSlots(c.effectiveMinSlots())
                 .prizes(new TreeMap<>(c.getPrizes()).entrySet().stream().map(p -> new PrizeDTO(p.getKey(), p.getValue())).toList())
                 .status(c.getStatus())
                 .statusLabel(tournamentLabel(c))
@@ -81,11 +93,14 @@ public class RaceMapper {
         boolean inStage = CompetitionEntry.IN_STAGE.contains(e.getStatus());
         return RaceProposalDTO.builder()
                 .proposalId(e.getEntryId())
+                .replacesEntryId(e.getReplacesEntryId())
                 .proposalCode(e.getEntryCode())
                 .status(e.getStatus())
                 .statusLabel(RaceNotifier.label(e.getStatus()))
                 .holdingSlot(CompetitionEntry.HOLDING.contains(e.getStatus()))
                 .stageDeadline(inStage ? e.getStageDeadline() : null)
+                .ownerDecisionActions(canOwnerDecide(e, LocalDateTime.now())
+                        ? List.of(OwnerRaceDecisionDTO.Action.values()) : List.of())
                 .queuePosition(slots.queuePosition(e))
                 .horseId(h.getHorseId())
                 .horseName(h.getHorseName())

@@ -10,6 +10,8 @@ import com.horsetrack.equinecare.modules.training.entity.TrainingPlan;
 import com.horsetrack.equinecare.modules.training.entity.TrainingSession;
 import com.horsetrack.equinecare.modules.training.repository.TrainingPlanRepository;
 import com.horsetrack.equinecare.modules.training.repository.TrainingSessionRepository;
+import com.horsetrack.equinecare.modules.training.service.HeartRateRange;
+import com.horsetrack.equinecare.modules.training.service.TrainingPlanPhases;
 import com.horsetrack.equinecare.modules.training.service.TrainingPlanService;
 import lombok.RequiredArgsConstructor;
 import com.horsetrack.equinecare.common.exception.ResourceNotFoundException;
@@ -157,7 +159,7 @@ public class TrainingPlanServiceImpl implements TrainingPlanService {
                     .type(plan.getPlanType())
                     .goal(plan.getGoal())
                     .staffGuide(com.horsetrack.equinecare.modules.training.service.PlanTypeGuide.toDto(plan))
-                    .phases(com.horsetrack.equinecare.modules.training.service.TrainingPlanPhases.toDtos(plan))
+                    .phases(TrainingPlanPhases.toDtos(plan, sessionReadingView.defaultMaxHeartRate()))
                     .trackType(planTrack(plan))
                     .canAdjust(canAdjust(plan))
                     .canCancel(canCancel(plan))
@@ -208,6 +210,7 @@ public class TrainingPlanServiceImpl implements TrainingPlanService {
                 .map(s -> {
                     com.horsetrack.equinecare.modules.training.service.SessionEvaluationHelper.EvaluationData eval =
                             com.horsetrack.equinecare.modules.training.service.SessionEvaluationHelper.extractEvaluation(s.getNotes());
+                    var heartRateRange = sessionReadingView.heartRateRange(s);
                     return TrainingSessionDTO.builder()
                             .sessionId(s.getSessionId())
                             .sessionDate(s.getSessionDate())
@@ -220,7 +223,8 @@ public class TrainingPlanServiceImpl implements TrainingPlanService {
                             .evaluationComment(eval != null ? eval.getComment() : null)
                             .evaluatedBy(eval != null ? eval.getBy() : null)
                             .evaluatedAt(eval != null ? eval.getAt() : null)
-                            .maxHeartRate(sessionReadingView.maxHeartRate(s))
+                            .minHeartRate(heartRateRange.min())
+                            .maxHeartRate(heartRateRange.max())
                             .maxSpeedKmh(sessionReadingView.maxSpeedKmh(s))
                             .totalDistanceM(s.getTotalDistanceM())
                             .targetSpeedKmh(s.getTargetSpeedKmh())
@@ -250,7 +254,7 @@ public class TrainingPlanServiceImpl implements TrainingPlanService {
                 .type(plan.getPlanType())
                 .status(plan.getStatus())
                 .staffGuide(com.horsetrack.equinecare.modules.training.service.PlanTypeGuide.toDto(plan))
-                .phases(com.horsetrack.equinecare.modules.training.service.TrainingPlanPhases.toDtos(plan))
+                .phases(TrainingPlanPhases.toDtos(plan, sessionReadingView.defaultMaxHeartRate()))
                 .sessions(sessionDTOs)
                 .trackType(planTrack(plan))
                 .canAdjust(canAdjust(plan))
@@ -282,8 +286,8 @@ public class TrainingPlanServiceImpl implements TrainingPlanService {
         }
 
         // 7 ngày trước giải mà ngựa đã được HLV xác nhận thi: không phân công buổi tập cường độ Cao
-        String dayIntensity = com.horsetrack.equinecare.modules.training.service.TrainingPlanPhases.phaseOn(plan, day)
-                .map(ph -> ph.getIntensity()).orElse(null);
+        var phase = TrainingPlanPhases.phaseOn(plan, day).orElse(null);
+        String dayIntensity = phase != null ? phase.getIntensity() : null;
         raceTrainingGuard.assertAllowed(horse, day, day, dayIntensity, "phân công buổi tập ngày " + day);
 
         // Người được gán phải là Groom đang hoạt động, phụ trách đúng khu chuồng của ngựa
@@ -306,14 +310,17 @@ public class TrainingPlanServiceImpl implements TrainingPlanService {
                     + "', không phải khu '" + barnZone + "' của ngựa " + (horse != null ? horse.getHorseName() : "") + ".");
         }
 
+        int maxHeartRate = request.getMaxHeartRate() != null ? request.getMaxHeartRate()
+                : phase != null && phase.getHrLimitBpm() != null ? phase.getHrLimitBpm() : sessionReadingView.defaultMaxHeartRate();
+        Integer minHeartRate = request.getMinHeartRate() != null ? request.getMinHeartRate()
+                : phase != null ? phase.getMinHeartRate() : null;
+        HeartRateRange heartRateRange = HeartRateRange.resolve(minHeartRate, maxHeartRate);
         TrainingSession session = TrainingSession.builder()
                 .sessionDate(request.getSessionDate())
                 .activityType(request.getActivityType())
                 .notes(request.getNotes())
-                .maxHeartRate(request.getMaxHeartRate() != null ? request.getMaxHeartRate()
-                        : com.horsetrack.equinecare.modules.training.service.TrainingPlanPhases.phaseOn(plan, day)
-                                .map(ph -> ph.getHrLimitBpm()).filter(java.util.Objects::nonNull)
-                                .orElse(sessionReadingView.maxHeartRate(new TrainingSession())))
+                .minHeartRate(heartRateRange.min())
+                .maxHeartRate(heartRateRange.max())
                 .maxSpeedKmh(request.getMaxSpeedKmh() != null ? request.getMaxSpeedKmh() : sessionReadingView.maxSpeedKmh(new TrainingSession()))
                 .status("PENDING")
                 .trainingPlan(plan)
@@ -391,7 +398,7 @@ public class TrainingPlanServiceImpl implements TrainingPlanService {
                 .horse(horse)
                 .headTrainer(trainer)
                 .build();
-        plan.getPhases().addAll(com.horsetrack.equinecare.modules.training.service.TrainingPlanPhases.build(plan, request.getPhases()));
+        plan.getPhases().addAll(TrainingPlanPhases.build(plan, request.getPhases(), sessionReadingView.defaultMaxHeartRate()));
         // 7 ngày trước giải mà ngựa đã được HLV xác nhận thi: không có giai đoạn cường độ Cao
         for (var ph : plan.getPhases()) {
             java.time.LocalDate[] range = com.horsetrack.equinecare.modules.training.service.TrainingPlanPhases.rangeOf(plan, ph);
@@ -451,14 +458,16 @@ public class TrainingPlanServiceImpl implements TrainingPlanService {
         plan.setCustomSummary(guide.customSummary());
         plan.setCustomSteps(guide.customSteps());
 
-        java.util.List<com.horsetrack.equinecare.modules.training.entity.TrainingPlanPhase> built =
-                com.horsetrack.equinecare.modules.training.service.TrainingPlanPhases.build(plan, request.getPhases());
-        com.horsetrack.equinecare.modules.training.entity.TrainingPlanPhase next = built.get(0);
         String oldTrack = planTrack(plan);
+        var phase = plan.getPhases().isEmpty() ? null : plan.getPhases().getFirst();
+        int defaultMaxHeartRate = phase != null && phase.getHrLimitBpm() != null
+                ? phase.getHrLimitBpm() : sessionReadingView.defaultMaxHeartRate();
+        var next = TrainingPlanPhases.build(plan, request.getPhases(), defaultMaxHeartRate).getFirst();
+        boolean adjustMinHeartRate = next.getMinHeartRate() != null;
+        boolean adjustMaxHeartRate = next.getHrLimitBpm() != null;
         while (plan.getPhases().size() > 1) {
             plan.getPhases().remove(plan.getPhases().size() - 1);
         }
-        com.horsetrack.equinecare.modules.training.entity.TrainingPlanPhase phase = plan.getPhases().isEmpty() ? null : plan.getPhases().get(0);
         if (phase == null) {
             plan.getPhases().add(next);
             phase = next;
@@ -474,7 +483,11 @@ public class TrainingPlanServiceImpl implements TrainingPlanService {
             }
             phase.setTrackType(next.getTrackType());
             phase.setSessionsPerWeek(next.getSessionsPerWeek());
-            phase.setHrLimitBpm(next.getHrLimitBpm());
+            Integer min = adjustMinHeartRate ? next.getMinHeartRate() : phase.getMinHeartRate();
+            Integer max = adjustMaxHeartRate ? next.getHrLimitBpm() : phase.getHrLimitBpm();
+            HeartRateRange.resolve(min, max != null ? max : defaultMaxHeartRate);
+            phase.setMinHeartRate(min);
+            phase.setHrLimitBpm(max);
         }
         // Đổi loại đường: các buổi đã xếp (chờ xác nhận) phải không trùng giờ với ngựa khác trên đường mới
         if (!java.util.Objects.equals(oldTrack, phase.getTrackType())) {
@@ -490,12 +503,17 @@ public class TrainingPlanServiceImpl implements TrainingPlanService {
 
         String track = com.horsetrack.equinecare.modules.training.service.TrainingPlanPhases.trackLabel(phase.getTrackType());
         for (TrainingSession session : plan.getSessions()) {
-            if (!"PENDING".equalsIgnoreCase(session.getStatus())) {
+            if (!"PENDING".equalsIgnoreCase(session.getStatus()) || session.getStartedAt() != null) {
                 continue;
             }
             session.setActivityType(guide.type());
-            if (phase.getHrLimitBpm() != null) {
-                session.setMaxHeartRate(phase.getHrLimitBpm());
+            if ((adjustMinHeartRate || adjustMaxHeartRate) && session.getSessionDate() != null
+                    && TrainingPlanPhases.phaseOn(plan, session.getSessionDate().toLocalDate()).orElse(null) == phase) {
+                Integer min = adjustMinHeartRate ? phase.getMinHeartRate() : session.getMinHeartRate();
+                int max = adjustMaxHeartRate ? phase.getHrLimitBpm() : sessionReadingView.maxHeartRate(session);
+                HeartRateRange.resolve(min, max);
+                if (adjustMinHeartRate) session.setMinHeartRate(min);
+                if (adjustMaxHeartRate) session.setMaxHeartRate(max);
             }
             session.setNotes(rewriteTrackNote(session.getNotes(), track));
         }

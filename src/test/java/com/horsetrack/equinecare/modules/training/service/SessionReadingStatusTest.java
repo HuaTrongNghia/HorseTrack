@@ -27,6 +27,28 @@ class SessionReadingStatusTest {
         session.setMaxHeartRate(200);
         assertThat(view.monitoringStatus(session,List.of(reading(1,"SESSION",190)))).isEqualTo("EXCEEDED");
     }
+    @Test void historicalReadingsWithoutSnapshotsUseOnlyUpperHeartRateAndSpeed() {
+        session.setMinHeartRate(130);
+        var historical = reading(1, "SESSION", 54);
+        historical.setThresholdExceeded(null);
+
+        assertThat(view.monitoringStatus(session, List.of(historical))).isEqualTo("NORMAL");
+        assertThat(SessionReadingView.toDto(historical).getAlertReasons()).isNull();
+        historical.setSpeedKmh(BigDecimal.valueOf(61));
+        assertThat(view.monitoringStatus(session, List.of(historical))).isEqualTo("EXCEEDED");
+    }
+
+    @Test void storedLowAlertSurvivesLaterRangeChanges() {
+        var saved = reading(1, "RECOVERY", 54);
+        saved.setMinHeartRate(60);
+        saved.setMaxHeartRate(180);
+        saved.setAlertReasonCodes("HEART_RATE_LOW");
+        saved.setThresholdExceeded(true);
+        session.setMinHeartRate(40);
+
+        assertThat(view.monitoringStatus(session, List.of(saved))).isEqualTo("EXCEEDED");
+        assertThat(SessionReadingView.toDto(saved).getAlertReasons()).containsExactly("HEART_RATE_LOW");
+    }
     @Test void laterSubmittedLegacyExceedanceOverridesRecoveryWithLaterMeasurementTime() {
         var recovery = reading(2,"RECOVERY",100);
         recovery.setRecordedAt(LocalDateTime.of(2026,12,3,10,30));
