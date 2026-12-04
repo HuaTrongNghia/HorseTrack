@@ -98,6 +98,55 @@ class HorseStallTransferServiceTest {
     }
 
     @Test
+    void deterministicallySelectsOneOldZoneGroomAndCancelsStaleCleaning() {
+        User another = User.builder().userId(99).fullName("Another").build();
+        when(grooms.findActiveGroomsInZone("A")).thenReturn(List.of(
+                GroomProfile.builder().user(another).build(), GroomProfile.builder().user(prior).build()));
+        CareTask stale = CareTask.builder().taskId(50).stall(source).groom(another).taskType("CLEAN").status("TODO").build();
+        when(tasks.findOpenStallCleaningForUpdate(9)).thenReturn(List.of(stale));
+        service.transfer(21, new HorseStallTransferRequest(2, null, null));
+        assertThat(stale.getStatus()).isEqualTo("SKIPPED");
+        verify(tasks).save(argThat(t -> t.getGroom() == prior && t.getHorse() == null && t.getStall() == source));
+        verify(notifications).push(eq(prior), eq("STALL_CLEANING_ASSIGNED"), anyString(), anyString(), eq("/groom"));
+    }
+
+    @Test
+    void createsTodaysCleaningForOldZoneWithoutHorse() {
+        service.transfer(21, new HorseStallTransferRequest(2, null, null));
+        var captured = org.mockito.ArgumentCaptor.forClass(CareTask.class);
+        verify(tasks).save(captured.capture());
+        CareTask cleaning = captured.getValue();
+        assertThat(cleaning.getHorse()).isNull();
+        assertThat(cleaning.getStall()).isSameAs(source);
+        assertThat(cleaning.getGroom()).isSameAs(prior);
+        assertThat(cleaning.getTaskDate()).isEqualTo(LocalDate.now());
+        assertThat(cleaning.getTaskType()).isEqualTo("CLEAN");
+        assertThat(cleaning.getStatus()).isEqualTo("TODO");
+        verify(notifications).push(eq(prior), eq("STALL_CLEANING_ASSIGNED"), anyString(), contains("A-9"), eq("/groom"));
+    }
+
+    @Test
+    void leavesLegacyCleaningAtOldStallAndHandsOverOnlyHorseCare() {
+        CareTask cleaning = task("TODO");
+        cleaning.setTaskType("CLEAN");
+        CareTask feeding = task("TODO");
+        when(tasks.findOpenForUpdate(21)).thenReturn(List.of(cleaning, feeding));
+        var result = service.transfer(21, new HorseStallTransferRequest(2, null, null));
+        assertThat(cleaning.getStatus()).isEqualTo("SKIPPED");
+        assertThat(cleaning.getNotes()).isEqualTo("KP-15-MORNING: dose");
+        assertThat(cleaning.getStall()).isSameAs(source);
+        assertThat(cleaning.getGroom()).isSameAs(prior);
+        assertThat(feeding.getStall()).isSameAs(target);
+        assertThat(result.transferredTaskCount()).isEqualTo(1);
+    }
+
+    @Test
+    void requiresActiveOldZoneGroomBeforeMovingHorse() {
+        when(grooms.findActiveGroomsInZone("A")).thenReturn(List.of());
+        assertRejected(new HorseStallTransferRequest(2, null, null), "khu chuồng cũ");
+    }
+
+    @Test
     void rejectsNewOccupancySeenAfterLock() {
         when(stalls.existsByIdAndHorseIsNotNull(2)).thenReturn(true);
         assertRejected(new HorseStallTransferRequest(2, 13, null), "đã có ngựa");

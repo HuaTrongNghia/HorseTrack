@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -61,22 +62,47 @@ public class HorseStallTransferService {
 
         List<GroomProfile> targetGrooms = grooms.findActiveGroomsInZone(target.getBarnZone());
         User recipient = selectRecipient(targetGrooms, request.groomId());
+        List<GroomProfile> sourceGrooms = grooms.findActiveGroomsInZone(source.getBarnZone());
+        User cleaner = sourceGrooms.stream().map(GroomProfile::getUser)
+                .min(Comparator.comparing(User::getUserId))
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Vui lòng phân công nhân viên đang hoạt động, đã xác nhận tài khoản cho khu chuồng cũ trước khi chuyển ngựa."));
         List<CareTask> openTasks = tasks.findOpenForUpdate(horseId);
+        int transferredCount = 0;
         for (CareTask task : openTasks) {
+            if ("CLEAN".equalsIgnoreCase(task.getTaskType())) {
+                task.setStatus("SKIPPED");
+                continue;
+            }
             task.setGroom(recipient);
             task.setStall(target);
+            transferredCount++;
         }
         horse.setStall(target);
         source.setCleanStatus("NEEDS_CLEANING");
         source.setUpdatedAt(LocalDateTime.now());
+        // Một lần rời chuồng mới thay thế việc dọn còn sót từ lần trước.
+        for (CareTask stale : tasks.findOpenStallCleaningForUpdate(oldId)) {
+            stale.setStatus("SKIPPED");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        tasks.save(CareTask.builder().taskType("CLEAN").title("Dọn chuồng " + source.getStallCode())
+                .stall(source).groom(cleaner).taskDate(now.toLocalDate()).scheduledTime(now.toLocalTime())
+                .status("TODO").isMedicalDiet(false).createdAt(now)
+                .instructions("Vệ sinh chuồng " + source.getStallCode() + " sau khi ngựa "
+                        + horse.getHorseName() + " rời chuồng. Xác nhận hoàn thành để chuồng trở lại trạng thái Sạch.")
+                .build());
+        notifications.push(cleaner, "STALL_CLEANING_ASSIGNED", "Việc mới: Dọn chuồng " + source.getStallCode(),
+                "Ngựa " + horse.getHorseName() + " đã rời chuồng " + source.getStallCode()
+                        + ". Bạn được giao dọn chuồng này trong Việc hôm nay.", "/groom");
 
         String note = request.note() == null || request.note().isBlank() ? "" : " | Ghi chú: " + request.note().trim();
         audit.record("TRANSFER_HORSE_STALL", "Horses", "horseId=" + horseId + " | stallId=" + oldId,
                 "horseId=" + horseId + " | stallId=" + newId + " | groomId=" + recipient.getUserId()
-                        + " | transferredTaskCount=" + openTasks.size() + note);
+                        + " | transferredTaskCount=" + transferredCount + " | cleanerId=" + cleaner.getUserId() + note);
 
         Map<Integer, User> affected = new LinkedHashMap<>();
-        for (GroomProfile groom : grooms.findActiveGroomsInZone(source.getBarnZone())) {
+        for (GroomProfile groom : sourceGrooms) {
             affected.put(groom.getUser().getUserId(), groom.getUser());
         }
         for (GroomProfile groom : targetGrooms) {
@@ -85,9 +111,9 @@ public class HorseStallTransferService {
         notifications.pushAll(affected.values(), "HORSE_STALL_TRANSFERRED", "Chuyển chuồng: " + horse.getHorseName(),
                 "Ngựa " + horse.getHorseName() + " chuyển từ chuồng " + source.getStallCode()
                         + " sang chuồng " + target.getStallCode() + ". Groom " + recipient.getFullName()
-                        + " tiếp nhận " + openTasks.size() + " việc chăm sóc." + note, "/groom");
+                        + " tiếp nhận " + transferredCount + " việc chăm sóc." + note, "/groom");
         return new HorseStallTransferResult(horseId, oldId, source.getStallCode(), newId, target.getStallCode(),
-                recipient.getUserId(), openTasks.size());
+                recipient.getUserId(), transferredCount);
     }
 
     private Stall lockStall(int stallId) {

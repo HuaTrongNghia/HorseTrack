@@ -75,7 +75,8 @@ public class CareTask {
     private LocalDateTime createdAt;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "horse_id", nullable = false)
+    // Việc dọn chuồng trống gắn với stall, không gắn với ngựa đã chuyển đi.
+    @JoinColumn(name = "horse_id")
     private Horse horse;
 
     @ManyToOne(fetch = FetchType.LAZY)

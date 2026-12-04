@@ -26,8 +26,8 @@ public class CareTaskCreateRequestDTO {
     private Integer groomId;
 
     @NotBlank(message = "Loại công việc (taskType) là bắt buộc")
-    @Pattern(regexp = "(?i)^(FEED|CLEAN|GROOM|WALK|COOL|HOOF|MEDICATION|OTHER)$",
-            message = "taskType phải là FEED, CLEAN, GROOM, WALK, COOL, HOOF, MEDICATION hoặc OTHER")
+    @Pattern(regexp = "(?i)^(FEED|GROOM|WALK|COOL|HOOF|MEDICATION|OTHER)$",
+            message = "taskType phải là FEED, GROOM, WALK, COOL, HOOF, MEDICATION hoặc OTHER; dọn chuồng được giao tự động")
     private String taskType;
 
     @Size(max = 300, message = "Tiêu đề (title) không được vượt quá 300 ký tự")

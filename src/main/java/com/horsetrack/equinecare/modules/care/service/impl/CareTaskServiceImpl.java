@@ -156,8 +156,13 @@ public class CareTaskServiceImpl implements CareTaskService {
     @Transactional(readOnly = true)
     public List<CareTaskDTO> getMyTasks(LocalDate date) {
         User user = getLoggedInUser();
-        return careTaskRepository.findByGroom_UserIdAndTaskDateOrderByScheduledTimeAsc(user.getUserId(), date != null ? date : LocalDate.now())
-                .stream().map(this::mapToDTO).collect(Collectors.toList());
+        LocalDate day = date != null ? date : LocalDate.now();
+        List<CareTask> tasks = new java.util.ArrayList<>(careTaskRepository
+                .findByGroom_UserIdAndTaskDateOrderByScheduledTimeAsc(user.getUserId(), day));
+        if (day.equals(LocalDate.now())) {
+            tasks.addAll(careTaskRepository.findUnfinishedStallCleaningBefore(user.getUserId(), day));
+        }
+        return tasks.stream().map(this::mapToDTO).collect(Collectors.toList());
     }
 
     @Override
@@ -186,11 +191,17 @@ public class CareTaskServiceImpl implements CareTaskService {
     @Transactional(rollbackFor = Exception.class)
     public void completeTask(Integer taskId) {
         User user = getLoggedInUser();
-        Integer horseId = careTaskRepository.findHorseIdByTaskId(taskId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy công việc với ID: " + taskId));
+        Integer horseId = careTaskRepository.findHorseIdByTaskId(taskId).orElse(null);
         // Đồng bộ với chuyển chuồng trước khi đọc lại người đang được giao việc.
-        horseRepository.findByIdForUpdate(horseId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ngựa với ID: " + horseId));
+        if (horseId != null) {
+            horseRepository.findByIdForUpdate(horseId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ngựa với ID: " + horseId));
+        } else {
+            // Cùng thứ tự khóa chuồng trước task với luồng chuyển chuồng.
+            careTaskRepository.findStallIdByTaskId(taskId).ifPresent(stallId -> entityManager.find(
+                    com.horsetrack.equinecare.modules.horse.entity.Stall.class, stallId,
+                    jakarta.persistence.LockModeType.PESSIMISTIC_WRITE));
+        }
         CareTask task = careTaskRepository.findByIdForUpdate(taskId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy công việc với ID: " + taskId));
 
@@ -252,6 +263,9 @@ public class CareTaskServiceImpl implements CareTaskService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public CareTaskDTO createTask(CareTaskCreateRequestDTO request) {
+        if ("CLEAN".equalsIgnoreCase(request.getTaskType())) {
+            throw new IllegalArgumentException("Việc dọn chuồng được hệ thống tự động giao cho nhân viên khu chuồng khi ngựa rời chuồng.");
+        }
         Horse horse = horseRepository.findByIdForUpdate(request.getHorseId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ngựa với ID: " + request.getHorseId()));
         // Trainer chỉ giao việc chăm sóc cho ngựa được Club Manager phân công cho mình

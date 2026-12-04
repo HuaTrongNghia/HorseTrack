@@ -18,6 +18,7 @@ public class StallServiceImpl implements StallService {
     private final com.horsetrack.equinecare.modules.auth.repository.UserRepository userRepository;
     private final com.horsetrack.equinecare.modules.auth.repository.GroomProfileRepository groomProfileRepository;
     private final com.horsetrack.equinecare.modules.audit.service.AuditTrail auditTrail;
+    private final com.horsetrack.equinecare.modules.care.repository.CareTaskRepository careTasks;
 
     @Override
     @Transactional(readOnly = true)
@@ -40,6 +41,9 @@ public class StallServiceImpl implements StallService {
             }
         }
         String status = request.getStatus().trim().toUpperCase();
+        if ("CLEAN".equals(status) && !careTasks.findOpenStallCleaningForUpdate(stallId).isEmpty()) {
+            throw new IllegalArgumentException("Chuồng đang có việc dọn chưa hoàn thành. Nhân viên được giao cần xác nhận trong Việc hôm nay.");
+        }
         String before = stall.getCleanStatus();
         if (status.equals(before)) {
             throw new IllegalArgumentException("Chuồng " + stall.getStallCode() + " đã ở trạng thái " + status + ".");

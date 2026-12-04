@@ -20,6 +20,19 @@ public interface CareTaskRepository extends JpaRepository<CareTask, Integer> {
     @Query("SELECT t.horse.horseId FROM CareTask t WHERE t.taskId = :id")
     Optional<Integer> findHorseIdByTaskId(@Param("id") Integer id);
 
+    @Query("SELECT t.stall.stallId FROM CareTask t WHERE t.taskId = :id")
+    Optional<Integer> findStallIdByTaskId(@Param("id") Integer id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT t FROM CareTask t WHERE t.stall.stallId = :stallId AND t.taskType = 'CLEAN' "
+            + "AND t.horse IS NULL AND t.status IN ('TODO', 'IN_PROGRESS') ORDER BY t.taskId")
+    List<CareTask> findOpenStallCleaningForUpdate(@Param("stallId") Integer stallId);
+
+    @Query("SELECT t FROM CareTask t WHERE t.groom.userId = :groomId AND t.taskType = 'CLEAN' "
+            + "AND t.horse IS NULL AND t.status IN ('TODO', 'IN_PROGRESS') AND t.taskDate < :date "
+            + "ORDER BY t.taskDate, t.scheduledTime, t.taskId")
+    List<CareTask> findUnfinishedStallCleaningBefore(@Param("groomId") Integer groomId, @Param("date") LocalDate date);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT t FROM CareTask t WHERE t.taskId = :id")
     Optional<CareTask> findByIdForUpdate(@Param("id") Integer id);
