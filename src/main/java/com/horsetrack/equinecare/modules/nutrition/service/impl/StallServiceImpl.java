@@ -46,7 +46,7 @@ public class StallServiceImpl implements StallService {
         }
         String before = stall.getCleanStatus();
         if (status.equals(before)) {
-            throw new IllegalArgumentException("Chuồng " + stall.getStallCode() + " đã ở trạng thái " + status + ".");
+            return toDto(stall);
         }
         stall.setCleanStatus(status);
         stall.setUpdatedAt(java.time.LocalDateTime.now());

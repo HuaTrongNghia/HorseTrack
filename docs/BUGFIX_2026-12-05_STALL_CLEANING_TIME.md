@@ -28,6 +28,12 @@ Regression kiểm tra mapping Hibernate thật của CareTask với SQL Server d
 
 Không có migration mới cho bản sửa lỗi này. Không gọi API hoàn thành hay sửa dữ liệu thay người dùng khi chẩn đoán.
 
+## Tương thích thao tác hoàn thành trên FE hiện tại
+
+FE còn gọi PUT clean-status=CLEAN sau khi care-task complete đã tự đánh sạch. BE trước đây từ chối vì chuồng đã CLEAN, khiến UI báo lỗi sau một lần hoàn thành thực sự thành công. PUT trạng thái lặp giờ trả lại trạng thái hiện tại, không ghi lần nữa; quyền khu chuồng và chặn đánh CLEAN khi còn việc dọn mở vẫn kiểm tra trước. Regression tái hiện lỗi trước sửa và kiểm tra không save thêm sau sửa. FE vẫn nên bỏ yêu cầu dư như ghi chú ở trên.
+
+Sau bổ sung tương thích này, Maven package toàn workspace thành công: 174 tests / 32 classes, 0 lỗi, 0 bỏ qua.
+
 ## Xác minh
 
 - Regression trước sửa lỗi cùng NanoOfSecond; sau sửa kiểm tra cả JDBC extractor và binder của mapping Hibernate thật.

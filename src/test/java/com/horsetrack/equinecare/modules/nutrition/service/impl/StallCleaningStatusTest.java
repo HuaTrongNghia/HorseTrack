@@ -48,6 +48,20 @@ class StallCleaningStatusTest {
     }
 
     @Test
+    void repeatedCleanUpdateAfterCompletingTaskSucceedsWithoutAnotherWrite() {
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken("groom", null, List.of()));
+        when(users.findByUsername("groom")).thenReturn(Optional.of(User.builder().userId(12).roleName("Groom").build()));
+        when(grooms.findById(12)).thenReturn(Optional.of(GroomProfile.builder().assignedBarnZone("A").build()));
+        when(stalls.findByIdForUpdate(9)).thenReturn(Optional.of(stall));
+        stall.setCleanStatus("CLEAN");
+        StallCleanStatusDTO request = new StallCleanStatusDTO();
+        request.setStatus("CLEAN");
+        var result = service.updateCleanStatus(9, request);
+        assertThat(result.getCleanStatus()).isEqualTo("CLEAN");
+        verify(stalls, never()).save(any());
+    }
+
+    @Test
     void completedTaskMarksTheStallClean() {
         when(stalls.findByIdForUpdate(9)).thenReturn(Optional.of(stall));
         service.markCleanedByTask(stall, "việc #55");
