@@ -6,6 +6,8 @@ import com.horsetrack.equinecare.modules.horse.entity.Stall;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.DynamicUpdate;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -45,6 +47,8 @@ public class CareTask {
     private LocalDate taskDate;
 
     @Column(name = "scheduled_time", nullable = false)
+    // Đọc SQL Server TIME trực tiếp, tránh java.sql.Time làm âm phần nano của giờ lẻ.
+    @JdbcTypeCode(SqlTypes.LOCAL_TIME)
     private LocalTime scheduledTime;
 
     @Column(name = "status", nullable = false, length = 20)
