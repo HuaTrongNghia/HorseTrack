@@ -13,6 +13,10 @@ import java.util.Optional;
 @Repository
 public interface StallRepository extends JpaRepository<Stall, Integer> {
 
+    @Query("SELECT CASE WHEN COUNT(s) > 0 THEN true ELSE false END FROM Stall s "
+            + "WHERE UPPER(TRIM(s.stallCode)) = UPPER(:code)")
+    boolean existsByNormalizedCode(@Param("code") String code);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT s FROM Stall s WHERE s.stallId = :stallId")
     Optional<Stall> findByIdForUpdate(@Param("stallId") Integer stallId);

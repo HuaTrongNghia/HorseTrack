@@ -5,6 +5,8 @@ import com.horsetrack.equinecare.modules.nutrition.dto.StallResponseDTO;
 import java.util.List;
 
 public interface StallService {
+    StallResponseDTO createStall(com.horsetrack.equinecare.modules.nutrition.dto.StallCreateRequestDTO request);
+
     List<StallResponseDTO> getStallMap();
 
     /** Groom (chuồng trong khu mình) hoặc Club Manager đổi trạng thái chuồng */

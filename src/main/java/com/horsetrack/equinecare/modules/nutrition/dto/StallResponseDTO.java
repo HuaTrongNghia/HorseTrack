@@ -12,6 +12,7 @@ public class StallResponseDTO {
     private String stallCode;
     private String barnZone;
     private String cleanStatus;
+    private java.math.BigDecimal monthlyBaseFee;
     private Integer capacity;
     private Integer currentHorseId;
     private String horseName;

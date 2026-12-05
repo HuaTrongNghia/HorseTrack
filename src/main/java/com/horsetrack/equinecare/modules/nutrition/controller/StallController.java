@@ -17,6 +17,15 @@ public class StallController {
 
     private final StallService stallService;
 
+    @PostMapping
+    @org.springframework.security.access.prepost.PreAuthorize("hasAuthority('Club Manager')")
+    @Operation(summary = "Tạo chuồng", description = "Quản lý CLB tạo chuồng trống, trạng thái CLEAN, sức chứa 1 ngựa.")
+    public ResponseEntity<ApiResponse<StallResponseDTO>> createStall(
+            @jakarta.validation.Valid @RequestBody com.horsetrack.equinecare.modules.nutrition.dto.StallCreateRequestDTO request) {
+        return ResponseEntity.status(org.springframework.http.HttpStatus.CREATED)
+                .body(ApiResponse.ok("Đã tạo chuồng thành công", stallService.createStall(request)));
+    }
+
     /**
      * API 1: Lấy danh sách sơ đồ chuồng trại (Stall Map)
      * Quyền: Bất kỳ Role nhân viên nào đã đăng nhập.

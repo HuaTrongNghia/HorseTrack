@@ -21,6 +21,44 @@ public class StallServiceImpl implements StallService {
     private final com.horsetrack.equinecare.modules.care.repository.CareTaskRepository careTasks;
 
     @Override
+    @Transactional
+    public StallResponseDTO createStall(com.horsetrack.equinecare.modules.nutrition.dto.StallCreateRequestDTO request) {
+        String code = java.text.Normalizer.normalize(request.stallCode(), java.text.Normalizer.Form.NFC)
+                .strip().toUpperCase(java.util.Locale.ROOT);
+        String zone = java.text.Normalizer.normalize(request.barnZone(), java.text.Normalizer.Form.NFC).strip();
+        if (code.isBlank() || code.length() > 20 || zone.isBlank() || zone.length() > 50) {
+            throw new IllegalArgumentException("Mã chuồng và khu chuồng phải hợp lệ, tối đa 20 và 50 ký tự.");
+        }
+        if (stallRepository.existsByNormalizedCode(code)) {
+            throw new IllegalArgumentException("Mã chuồng " + code + " đã tồn tại.");
+        }
+        // Giữ cách viết khu hiện có để sơ đồ không tách cùng một khu thành hai nhóm.
+        String normalizedZone = zone;
+        zone = stallRepository.findDistinctBarnZones().stream().filter(java.util.Objects::nonNull)
+                .filter(existing -> java.text.Normalizer.normalize(existing, java.text.Normalizer.Form.NFC)
+                        .strip().equalsIgnoreCase(normalizedZone))
+                .findFirst().orElse(zone);
+        var stall = com.horsetrack.equinecare.modules.horse.entity.Stall.builder()
+                .stallCode(code).barnZone(zone).cleanStatus("CLEAN")
+                .monthlyBaseFee(request.monthlyBaseFee() != null ? request.monthlyBaseFee() : java.math.BigDecimal.ZERO)
+                .updatedAt(java.time.LocalDateTime.now()).build();
+        try {
+            stall = stallRepository.saveAndFlush(stall);
+        } catch (org.springframework.dao.DataIntegrityViolationException ex) {
+            // SQL Server vẫn bảo vệ unique khi hai yêu cầu cùng vượt qua bước kiểm tra trước.
+            if (ex.getMostSpecificCause() instanceof java.sql.SQLException sql
+                    && (sql.getErrorCode() == 2601 || sql.getErrorCode() == 2627)) {
+                throw new IllegalArgumentException("Mã chuồng " + code + " đã tồn tại.", ex);
+            }
+            throw ex;
+        }
+        auditTrail.record("CREATE_STALL", "Stalls", null,
+                "stallId=" + stall.getStallId() + " | code=" + code + " | zone=" + zone
+                        + " | monthlyBaseFee=" + stall.getMonthlyBaseFee());
+        return toDto(stall);
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public List<StallResponseDTO> getStallMap() {
         return stallRepository.findAllWithHorse().stream().map(StallServiceImpl::toDto).collect(Collectors.toList());
@@ -82,6 +120,7 @@ public class StallServiceImpl implements StallService {
                 .stallCode(stall.getStallCode())
                 .barnZone(stall.getBarnZone())
                 .cleanStatus(stall.getCleanStatus())
+                .monthlyBaseFee(stall.getMonthlyBaseFee())
                 .capacity(stall.getCapacity() != null ? stall.getCapacity() : 1)
                 .currentHorseId(stall.getHorse() != null ? stall.getHorse().getHorseId() : null)
                 .horseName(stall.getHorse() != null ? stall.getHorse().getHorseName() : null)
