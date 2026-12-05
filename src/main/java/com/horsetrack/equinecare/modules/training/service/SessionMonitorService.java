@@ -62,19 +62,18 @@ public class SessionMonitorService {
         if (!TrainingPlanActivator.SESSION_CONFIRMED.equalsIgnoreCase(session.getStatus())) {
             throw new IllegalArgumentException("Chỉ bắt đầu được buổi tập đã xác nhận (hiện tại: " + session.getStatus() + ").");
         }
-        if (session.getSessionDate() != null && !session.getSessionDate().toLocalDate().equals(LocalDate.now())) {
-            throw new IllegalArgumentException("Buổi tập xếp ngày " + session.getSessionDate().toLocalDate() + ", chỉ bắt đầu được đúng ngày tập.");
-        }
+        LocalDateTime now = LocalDateTime.now();
+        SessionStartWindow.assertCanStart(session.getSessionDate(), now);
         checkNotLocked(session, "bắt đầu buổi tập");
         checkNoPendingSessionStopCase(session);
         TrainingPlan plan = session.getTrainingPlan();
-        planActivator.tryActivate(plan, LocalDate.now());
+        planActivator.tryActivate(plan, now.toLocalDate());
         if (plan != null && !TrainingPlanActivator.PLAN_ACTIVE.equalsIgnoreCase(plan.getStatus())) {
             throw new IllegalArgumentException("Giáo án '" + plan.getPlanName() + "' đang ở trạng thái " + plan.getStatus() + ", chưa thể bắt đầu buổi tập.");
         }
         SessionDistanceTracking.initialize(session);
         session.setStatus(TrainingPlanActivator.SESSION_IN_PROGRESS);
-        session.setStartedAt(LocalDateTime.now().withNano(0));
+        session.setStartedAt(now.withNano(0));
         sessionRepository.save(session);
         auditTrail.record("START_SESSION", "training_sessions", "status=CONFIRMED",
                 "status=IN_PROGRESS | buổi tập #" + session.getSessionId() + horseLabel(session));

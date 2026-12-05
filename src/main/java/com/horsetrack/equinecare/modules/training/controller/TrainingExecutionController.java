@@ -57,10 +57,10 @@ public class TrainingExecutionController {
         return ResponseEntity.ok(ApiResponse.ok(message, planStatus));
     }
 
-    // F22-02: Groom bắt đầu buổi tập đã xác nhận, đúng ngày tập (CONFIRMED -> IN_PROGRESS)
+    // F22-02: Groom bắt đầu đúng ngày, sớm tối đa 30 phút (CONFIRMED -> IN_PROGRESS).
     @PutMapping("/{sessionId}/start")
     @PreAuthorize("hasAuthority('Groom')")
-    @Operation(summary = "Bắt đầu buổi tập", description = "Buổi đã xác nhận, đúng ngày tập: CONFIRMED sang IN_PROGRESS.")
+    @Operation(summary = "Bắt đầu buổi tập", description = "Buổi đã xác nhận, đúng ngày tập, chỉ bắt đầu từ 30 phút trước giờ được giao. CONFIRMED sang IN_PROGRESS; quá sớm trả HTTP 400 kèm giờ được phép bắt đầu.")
     public ResponseEntity<ApiResponse<com.horsetrack.equinecare.modules.training.dto.TrainingSessionDTO>> startSession(@PathVariable Integer sessionId) {
         return ResponseEntity.ok(ApiResponse.ok("Đã bắt đầu buổi tập", sessionMonitorService.start(sessionId)));
     }

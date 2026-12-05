@@ -10,6 +10,7 @@ import com.horsetrack.equinecare.modules.training.entity.TrainingSession;
 import com.horsetrack.equinecare.modules.training.repository.TrainingPlanRepository;
 import com.horsetrack.equinecare.modules.training.repository.TrainingSessionRepository;
 import com.horsetrack.equinecare.modules.training.service.SessionDistanceTracking;
+import com.horsetrack.equinecare.modules.training.service.SessionStartWindow;
 import com.horsetrack.equinecare.modules.training.service.TrainingExecutionService;
 import com.horsetrack.equinecare.modules.training.service.TrainingPlanActivator;
 import lombok.RequiredArgsConstructor;
@@ -176,6 +177,10 @@ public class TrainingExecutionServiceImpl implements TrainingExecutionService {
         }
 
         if ("COMPLETED".equalsIgnoreCase(request.getStatus())) {
+            // Phiên cũ có thể hoàn thành trực tiếp: không dùng đường này để bỏ qua mốc bắt đầu.
+            if (TrainingPlanActivator.SESSION_CONFIRMED.equalsIgnoreCase(session.getStatus())) {
+                SessionStartWindow.assertCanStart(session.getSessionDate(), LocalDateTime.now());
+            }
             if (session.getTotalDistanceM() != null) {
                 var readings = sessionReadingView.load(List.of(session)).getOrDefault(sessionId, List.of());
                 SessionDistanceTracking.assertCompletable(session, readings);
