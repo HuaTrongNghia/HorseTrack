@@ -57,7 +57,7 @@ public class VnPayGateway {
         this.expireMinutes = expireMinutes;
         // Chỉ cho phép môi trường Sandbox
         if (!isSandbox(payUrl) || !isSandbox(apiUrl)) {
-            throw new IllegalStateException("Chỉ được cấu hình VNPay Sandbox (sandbox.vnpayment.vn). pay-url=" + payUrl + ", api-url=" + apiUrl);
+            throw new IllegalStateException("VNPay requires approved HTTPS Sandbox endpoints: sandbox.vnpayment.vn or sandbox.vnpaytest.vn.");
         }
         if (!isConfigured()) {
             log.warn("VNPay Sandbox CHƯA cấu hình: đặt biến môi trường VNPAY_TMN_CODE và VNPAY_HASH_SECRET để bật thanh toán.");
@@ -66,7 +66,13 @@ public class VnPayGateway {
 
     private static boolean isSandbox(String url) {
         try {
-            return "sandbox.vnpayment.vn".equalsIgnoreCase(URI.create(url).getHost());
+            URI endpoint = URI.create(url);
+            String host = endpoint.getHost();
+            return "https".equalsIgnoreCase(endpoint.getScheme())
+                    && endpoint.getUserInfo() == null
+                    && (endpoint.getPort() == -1 || endpoint.getPort() == 443)
+                    && ("sandbox.vnpayment.vn".equalsIgnoreCase(host)
+                        || "sandbox.vnpaytest.vn".equalsIgnoreCase(host));
         } catch (Exception e) {
             return false;
         }
