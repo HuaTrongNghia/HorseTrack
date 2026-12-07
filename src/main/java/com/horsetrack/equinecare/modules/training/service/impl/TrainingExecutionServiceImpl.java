@@ -41,6 +41,8 @@ public class TrainingExecutionServiceImpl implements TrainingExecutionService {
     private final com.horsetrack.equinecare.modules.training.service.TrainingPlanLifecycle planLifecycle;
     private final com.horsetrack.equinecare.modules.training.service.SessionVetLink sessionVetLink;
     private final AppNotificationService appNotifications;
+    private final com.horsetrack.equinecare.modules.training.service.SimulationView simulationView;
+    private final com.horsetrack.equinecare.modules.training.service.HeartRateSimulationService simulation;
 
     private User getLoggedInUser() {
         String username = SecurityContextHolder.getContext().getAuthentication().getName();
@@ -60,6 +62,7 @@ public class TrainingExecutionServiceImpl implements TrainingExecutionService {
 
         var readings = sessionReadingView.load(sessions);
         var caseCodes = sessionVetLink.caseCodes(sessions.stream().map(TrainingSession::getSessionId).toList());
+        var simulated = simulationView.load(sessions);
         return sessions.stream().map(session -> {
             String horseName = null;
             String stallZone = null;
@@ -96,7 +99,7 @@ public class TrainingExecutionServiceImpl implements TrainingExecutionService {
             }
 
             var heartRateRange = sessionReadingView.heartRateRange(session);
-            return TrainerScheduleDTO.builder()
+            TrainerScheduleDTO dto = TrainerScheduleDTO.builder()
                     .sessionId(session.getSessionId())
                     .sessionDate(session.getSessionDate())
                     .activityType(session.getActivityType())
@@ -123,6 +126,8 @@ public class TrainingExecutionServiceImpl implements TrainingExecutionService {
                     .recovery(sessionReadingView.phase(readings.get(session.getSessionId()), com.horsetrack.equinecare.modules.training.entity.SessionReading.PHASE_RECOVERY))
                     .vetCaseCode(caseCodes.get(session.getSessionId()))
                     .build();
+            simulated.fill(dto, session, readings.get(session.getSessionId()));
+            return dto;
         }).collect(Collectors.toList());
     }
 
@@ -181,7 +186,9 @@ public class TrainingExecutionServiceImpl implements TrainingExecutionService {
             if (TrainingPlanActivator.SESSION_CONFIRMED.equalsIgnoreCase(session.getStatus())) {
                 SessionStartWindow.assertCanStart(session.getSessionDate(), LocalDateTime.now());
             }
-            if (session.getTotalDistanceM() != null) {
+            if (com.horsetrack.equinecare.modules.training.service.SimulationRules.isSimulated(session)) {
+                simulation.assertCompletable(session, sessionReadingView.load(List.of(session)).getOrDefault(sessionId, List.of()));
+            } else if (session.getTotalDistanceM() != null) {
                 var readings = sessionReadingView.load(List.of(session)).getOrDefault(sessionId, List.of());
                 SessionDistanceTracking.assertCompletable(session, readings);
             }
@@ -224,6 +231,8 @@ public class TrainingExecutionServiceImpl implements TrainingExecutionService {
         if (!TrainingPlanActivator.SESSION_PAUSED_PENDING_TRAINER.equalsIgnoreCase(session.getStatus())) {
             throw new IllegalArgumentException("Chỉ dừng được buổi tập đang tạm dừng chờ HLV quyết định (hiện tại: " + session.getStatus() + ").");
         }
+        com.horsetrack.equinecare.modules.training.service.HeartRateSimulationService.validateTrainerReason(session, request.getReason());
+        if (com.horsetrack.equinecare.modules.training.service.SimulationRules.isSimulated(session)) simulation.settleForTrainerDecision(session);
 
         boolean requestVet = !Boolean.FALSE.equals(request.getRequestVet());
         String readings = (request.getHeartRate() != null ? "nhịp tim " + request.getHeartRate() + " bpm" : "")

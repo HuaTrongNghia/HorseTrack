@@ -44,6 +44,7 @@ public class TrainingPlanServiceImpl implements TrainingPlanService {
     private final com.horsetrack.equinecare.modules.audit.service.AuditTrail auditTrail;
     private final com.horsetrack.equinecare.modules.notification.service.AppNotificationService appNotifications;
     private final com.horsetrack.equinecare.modules.training.service.TrackSlotGuard trackSlotGuard;
+    private final com.horsetrack.equinecare.modules.training.service.SimulationView simulationView;
 
     // Thời lượng mặc định một buổi tập (bảng chỉ lưu giờ bắt đầu), dùng để kiểm tra trùng giờ
     @org.springframework.beans.factory.annotation.Value("${app.training.session-duration-minutes:60}")
@@ -206,12 +207,13 @@ public class TrainingPlanServiceImpl implements TrainingPlanService {
 
         var readings = sessionReadingView.load(plan.getSessions());
         var caseCodes = sessionVetLink.caseCodes(plan.getSessions().stream().map(TrainingSession::getSessionId).toList());
+        var simulated = simulationView.load(plan.getSessions());
         List<TrainingSessionDTO> sessionDTOs = plan.getSessions().stream()
                 .map(s -> {
                     com.horsetrack.equinecare.modules.training.service.SessionEvaluationHelper.EvaluationData eval =
                             com.horsetrack.equinecare.modules.training.service.SessionEvaluationHelper.extractEvaluation(s.getNotes());
                     var heartRateRange = sessionReadingView.heartRateRange(s);
-                    return TrainingSessionDTO.builder()
+                    TrainingSessionDTO dto = TrainingSessionDTO.builder()
                             .sessionId(s.getSessionId())
                             .sessionDate(s.getSessionDate())
                             .activityType(s.getActivityType())
@@ -240,6 +242,8 @@ public class TrainingPlanServiceImpl implements TrainingPlanService {
                             .vetCaseCode(caseCodes.get(s.getSessionId()))
                             .canForceClose(com.horsetrack.equinecare.modules.training.service.TrainingAdminService.canForceClose(s))
                             .build();
+                    simulated.fill(dto, s, readings.get(s.getSessionId()));
+                    return dto;
                 })
                 .collect(Collectors.toList());
 

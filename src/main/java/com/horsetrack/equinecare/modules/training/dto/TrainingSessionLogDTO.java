@@ -8,7 +8,7 @@ import java.time.LocalDateTime;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-public class TrainingSessionLogDTO {
+public class TrainingSessionLogDTO implements SimulationFields {
     private Integer sessionId;
     private LocalDateTime sessionDate;
     private String activityType;
@@ -21,4 +21,14 @@ public class TrainingSessionLogDTO {
     private String evaluatedAt;
     private String planName;
     private Boolean late;
+    private Boolean simulated;
+    private Integer consecutiveExceedCount;
+    private java.math.BigDecimal distanceCoveredM;
+    private LocalDateTime trainerDeadline;
+    private Boolean trainerOverdue;
+    private String recoveryState;
+    private Integer recoveryDurationSeconds;
+    private java.util.List<TrainingAlertDTO> alerts;
+    private java.util.List<PlanAdjustmentDTO> adjustments;
+    private SimulationSummaryDTO summary;
 }

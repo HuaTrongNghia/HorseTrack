@@ -36,6 +36,7 @@ public class OwnerTrainingServiceImpl implements OwnerTrainingService {
     private final TrainingPlanRepository trainingPlanRepository;
     private final UserRepository userRepository;
     private final SessionReadingView sessionReadingView;
+    private final com.horsetrack.equinecare.modules.training.service.SimulationView simulationView;
 
     private User getLoggedInUser() {
         String username = SecurityContextHolder.getContext().getAuthentication().getName();
@@ -91,6 +92,11 @@ public class OwnerTrainingServiceImpl implements OwnerTrainingService {
 
         LocalDateTime startOfToday = LocalDate.now().atStartOfDay();
         List<TrainingSessionLogDTO> sessionDTOs = new ArrayList<>();
+        List<TrainingSession> simulatedSessions = plans.stream().filter(p -> p.getSessions() != null)
+                .flatMap(p -> p.getSessions().stream()).filter(com.horsetrack.equinecare.modules.training.service.SimulationRules::isSimulated).toList();
+        var simulated = simulatedSessions.isEmpty() ? null : simulationView.load(simulatedSessions);
+        var simulatedReadings = simulatedSessions.isEmpty() ? java.util.Map.<Integer, List<com.horsetrack.equinecare.modules.training.entity.SessionReading>>of()
+                : sessionReadingView.load(simulatedSessions);
         for (TrainingPlan each : plans) {
             if (each.getSessions() == null) {
                 continue;
@@ -98,7 +104,7 @@ public class OwnerTrainingServiceImpl implements OwnerTrainingService {
             for (TrainingSession s : each.getSessions()) {
                 SessionEvaluationHelper.EvaluationData eval = SessionEvaluationHelper.extractEvaluation(s.getNotes());
                 boolean late = "PENDING".equalsIgnoreCase(s.getStatus()) && s.getSessionDate() != null && s.getSessionDate().isBefore(startOfToday);
-                sessionDTOs.add(TrainingSessionLogDTO.builder()
+                TrainingSessionLogDTO dto = TrainingSessionLogDTO.builder()
                         .sessionId(s.getSessionId())
                         .sessionDate(s.getSessionDate())
                         .activityType(s.getActivityType())
@@ -111,7 +117,9 @@ public class OwnerTrainingServiceImpl implements OwnerTrainingService {
                         .evaluatedAt(eval != null ? eval.getAt() : null)
                         .planName(each.getPlanName())
                         .late(late)
-                        .build());
+                        .build();
+                if (simulated != null) simulated.fill(dto, s, simulatedReadings.get(s.getSessionId()));
+                sessionDTOs.add(dto);
             }
         }
         sessionDTOs.sort(Comparator.comparing(TrainingSessionLogDTO::getSessionDate, Comparator.nullsLast(Comparator.reverseOrder())));

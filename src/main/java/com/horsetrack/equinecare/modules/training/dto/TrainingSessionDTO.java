@@ -11,7 +11,7 @@ import java.time.LocalDateTime;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-public class TrainingSessionDTO {
+public class TrainingSessionDTO implements SimulationFields {
     private Integer sessionId;
     private LocalDateTime sessionDate;
     private String activityType;
@@ -39,4 +39,14 @@ public class TrainingSessionDTO {
     private String vetCaseCode;
     /** Quản lý CLB hiện nút "Đóng cưỡng chế" (chưa kết thúc và không chờ bác sĩ) */
     private Boolean canForceClose;
+    private Boolean simulated;
+    private Integer consecutiveExceedCount;
+    private java.math.BigDecimal distanceCoveredM;
+    private LocalDateTime trainerDeadline;
+    private Boolean trainerOverdue;
+    private String recoveryState;
+    private Integer recoveryDurationSeconds;
+    private java.util.List<TrainingAlertDTO> alerts;
+    private java.util.List<PlanAdjustmentDTO> adjustments;
+    private SimulationSummaryDTO summary;
 }

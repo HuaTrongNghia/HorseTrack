@@ -29,6 +29,7 @@ public final class SessionDistanceTracking {
     }
 
     public static List<Segment> segments(TrainingSession session, List<SessionReading> readings) {
+        if (SimulationRules.isSimulated(session)) return SimulationRules.segments(session);
         if (session.getTotalDistanceM() == null) return List.of();
         List<SessionReading> done = recorded(readings);
         List<Segment> result = new ArrayList<>();
@@ -74,6 +75,13 @@ public final class SessionDistanceTracking {
 
     public static void adjustDistance(TrainingSession session, List<SessionReading> readings, BigDecimal distance) {
         validateDistance(distance);
+        if (SimulationRules.isSimulated(session)) {
+            if (distance.compareTo(SimulationRules.covered(session)) <= 0) {
+                throw new IllegalArgumentException("Quãng đường mới phải lớn hơn phần đã tập (" + SimulationRules.covered(session).stripTrailingZeros().toPlainString() + " m).");
+            }
+            session.setTotalDistanceM(distance.setScale(2, RoundingMode.HALF_UP));
+            return;
+        }
         var done = recorded(readings);
         if (done.size() >= 3) throw new IllegalArgumentException("Đã ghi đủ ba đoạn, không thay đổi quãng đường phiên này.");
         BigDecimal covered = done.isEmpty() ? BigDecimal.ZERO : done.getLast().getSegmentEndM();
@@ -84,7 +92,7 @@ public final class SessionDistanceTracking {
     }
 
     public static void assertCompletable(TrainingSession session, List<SessionReading> readings) {
-        if (session.getTotalDistanceM() == null) return;
+        if (session.getTotalDistanceM() == null || SimulationRules.isSimulated(session)) return;
         if (!"IN_PROGRESS".equalsIgnoreCase(session.getStatus()) || recorded(readings).size() != 3) {
             throw new IllegalArgumentException("Chỉ hoàn thành khi đủ ba đoạn và phiên không đang chờ quyết định của HLV.");
         }

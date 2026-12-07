@@ -30,7 +30,7 @@ class MedicalHorseLockTest {
     private final AuditTrail audit = mock(AuditTrail.class);
     private final HorseConditionNotifier notifier = mock(HorseConditionNotifier.class);
     private final MedicalService service = new MedicalService(horses, null, null, null, null, null,
-            handler, audit, null, null, notifier, null, null, null);
+            handler, audit, null, null, notifier, null, null, null, null);
 
     @BeforeEach
     void setUp() {

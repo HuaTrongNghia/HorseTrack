@@ -76,6 +76,8 @@ DELETE FROM Vaccinations;
 -- ---------- 5. Huấn luyện, thi đấu ----------
 DELETE FROM training_sessions;
 DELETE FROM Session_Alerts;
+IF OBJECT_ID('dbo.Training_Alerts', 'U') IS NOT NULL DELETE FROM Training_Alerts;
+IF OBJECT_ID('dbo.Training_Plan_Adjustments', 'U') IS NOT NULL DELETE FROM Training_Plan_Adjustments;
 DELETE FROM Session_Readings;
 DELETE FROM Training_Days;
 DELETE FROM Training_Plan_Phases;
