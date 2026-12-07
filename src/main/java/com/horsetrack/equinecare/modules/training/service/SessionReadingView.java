@@ -78,6 +78,7 @@ public class SessionReadingView {
                 .minHeartRate(r.getMinHeartRate())
                 .maxHeartRate(r.getMaxHeartRate())
                 .alertReasons(reasons == null ? null : reasons.isEmpty() ? List.of() : List.of(reasons.split(",")))
+                .simulated(r.getSimulated())
                 .build();
     }
 

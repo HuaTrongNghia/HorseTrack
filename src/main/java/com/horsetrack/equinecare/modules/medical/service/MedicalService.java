@@ -52,6 +52,7 @@ public class MedicalService {
     private final VetCaseAlert vetCaseAlert;
     private final com.horsetrack.equinecare.modules.training.repository.TrainingSessionRepository sessionRepository;
     private final com.horsetrack.equinecare.modules.notification.service.AppNotificationService appNotifications;
+    private final com.horsetrack.equinecare.modules.training.service.SimulationView simulationView;
 
     @Transactional(readOnly = true)
     public com.horsetrack.equinecare.modules.medical.dto.IncidentRoutingDTO getIncidentRouting(Integer horseId) {
@@ -60,9 +61,22 @@ public class MedicalService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ngựa với ID: " + horseId));
         checkReportAccess(horse, reporter);
         var session = "Groom".equals(reporter.getRoleName()) ? currentSession(horseId) : null;
+        if (session != null && trainerOverdue(session)) {
+            var alert = simulationView.latestOpenAlert(session).orElse(null);
+            return new com.horsetrack.equinecare.modules.medical.dto.IncidentRoutingDTO(horseId, "Veterinarian", session.getSessionId(),
+                    OVERDUE_LABEL, alert == null ? null : alert.getHeartRateBpm(), alert == null ? null : alert.getSpeedKmh(),
+                    alert == null ? null : alert.getMinHeartRate(), alert == null ? null : alert.getMaxHeartRate());
+        }
         return new com.horsetrack.equinecare.modules.medical.dto.IncidentRoutingDTO(horseId,
                 session == null ? "Veterinarian" : "Trainer", session == null ? null : session.getSessionId(),
                 session == null ? "Gửi cho bác sĩ thú y" : "Gửi cho HLV trưởng");
+    }
+
+    private static final String OVERDUE_LABEL = "HLV chưa phản hồi, gửi cho bác sĩ thú y";
+
+    // Phiên mô phỏng tự tạm dừng quá hạn mà HLV chưa quyết định: sự cố gửi thẳng bác sĩ, không qua HLV hay Quản lý CLB
+    private boolean trainerOverdue(com.horsetrack.equinecare.modules.training.entity.TrainingSession session) {
+        return simulationView != null && simulationView.isTrainerOverdue(session);
     }
 
     private com.horsetrack.equinecare.modules.training.entity.TrainingSession currentSession(Integer horseId) {
@@ -158,20 +172,32 @@ public class MedicalService {
 
         checkReportAccess(horse, reporter);
         boolean isGroom = "Groom".equals(reporter.getRoleName());
+        com.horsetrack.equinecare.modules.training.entity.TrainingSession overdueSession = null;
         if (isGroom) {
             var session = currentSession(horse.getHorseId());
-            if (session != null) {
+            if (session != null && trainerOverdue(session)) {
+                overdueSession = session;
+            } else if (session != null) {
                 return reportToTrainer(horse, reporter, session, dto);
             }
+        }
+        String description = dto.getDescription().trim();
+        if (overdueSession != null) {
+            var alert = simulationView.latestOpenAlert(overdueSession).orElse(null);
+            description = description + " | " + OVERDUE_LABEL + " (buổi tập #" + overdueSession.getSessionId()
+                    + (alert == null ? "" : ", nhịp tim " + alert.getHeartRateBpm() + " bpm, tốc độ "
+                    + alert.getSpeedKmh().stripTrailingZeros().toPlainString() + " km/h lúc vượt ngưỡng, ngưỡng "
+                    + alert.getMinHeartRate() + "–" + alert.getMaxHeartRate() + " bpm") + ")";
         }
 
         VetCase vetCase = VetCase.builder()
                 .horse(horse)
                 .reportedBy(reporter)
                 .caseType(dto.getCaseType().trim())
-                .description(dto.getDescription().trim())
+                .description(description)
                 .severity(StringUtils.hasText(dto.getSeverity()) ? dto.getSeverity().toUpperCase() : "MEDIUM")
                 .source(isGroom ? "GROOM_REPORT" : "TRAINER_REQUEST")
+                .trainingDayId(overdueSession == null ? null : overdueSession.getSessionId())
                 .status("NEW")
                 .reportedAt(LocalDateTime.now())
                 .build();

@@ -53,6 +53,8 @@ public class SessionMonitorService {
     private final SessionVetLink sessionVetLink;
     private final com.horsetrack.equinecare.modules.tournament.service.RaceTrainingGuard raceTrainingGuard;
     private final com.horsetrack.equinecare.modules.medical.repository.VetCaseRepository vetCaseRepository;
+    private final HeartRateSimulationService simulation;
+    private final SimulationView simulationView;
 
     @Transactional
     public TrainingSessionDTO start(Integer sessionId) {
@@ -86,6 +88,11 @@ public class SessionMonitorService {
         User groom = currentUser();
         TrainingSession session = findSession(sessionId);
         checkAssignedGroom(session, groom);
+        if (HeartRateSimulationService.wantsSimulation(session, request.getSimulated())) {
+            checkNotLocked(session, "nhập chỉ số");
+            simulation.addReading(session, request, reason -> notifyTrainer(session, reason));
+            return toDto(session);
+        }
         if (TrainingPlanActivator.SESSION_PAUSED_PENDING_TRAINER.equalsIgnoreCase(session.getStatus())) {
             throw new IllegalArgumentException("Buổi tập đang tạm dừng chờ HLV quyết định, không nhập thêm chỉ số đoạn đường.");
         }
@@ -147,6 +154,10 @@ public class SessionMonitorService {
         User groom = currentUser();
         TrainingSession session = findSession(sessionId);
         checkAssignedGroom(session, groom);
+        if (HeartRateSimulationService.wantsSimulation(session, request.getSimulated())) {
+            simulation.addRecovery(session, request);
+            return toDto(session);
+        }
         if (!TrainingPlanActivator.SESSION_PAUSED_PENDING_TRAINER.equalsIgnoreCase(session.getStatus())) {
             throw new IllegalArgumentException("Chỉ nhập nhịp tim hồi phục khi buổi tập đang tạm dừng chờ HLV (hiện tại: " + session.getStatus() + ").");
         }
@@ -190,6 +201,8 @@ public class SessionMonitorService {
         if (!StringUtils.hasText(request.getNote())) {
             throw new IllegalArgumentException("Phải ghi nội dung điều chỉnh.");
         }
+        HeartRateSimulationService.validateTrainerReason(session, request.getNote());
+        if (SimulationRules.isSimulated(session)) simulation.settleForTrainerDecision(session);
         // Nâng giai đoạn lên cường độ Cao: không được nếu giai đoạn rơi vào 7 ngày trước giải mà ngựa đã được HLV xác nhận thi
         String newIntensity = TrainingPlanPhases.intensityOf(request.getIntensity());
         TrainingPlan plan = session.getTrainingPlan();
@@ -220,6 +233,9 @@ public class SessionMonitorService {
         if (!parts.isEmpty()) adjust.append(" (").append(String.join(", ", parts)).append(")");
         if (StringUtils.hasText(request.getNote())) adjust.append(": ").append(request.getNote().trim());
 
+        if (SimulationRules.isSimulated(session)) {
+            simulation.recordAdjustment(session, user, request.getNote().trim(), parts.isEmpty() ? null : String.join(", ", parts));
+        }
         String pausedReason = session.getPausedReason();
         session.setStatus(TrainingPlanActivator.SESSION_IN_PROGRESS);
         session.setPausedAt(null);
@@ -235,10 +251,32 @@ public class SessionMonitorService {
         return toDto(session);
     }
 
+    @Transactional
+    public TrainingSessionDTO resumeTraining(Integer sessionId) {
+        User groom = currentUser();
+        TrainingSession session = findSession(sessionId);
+        checkAssignedGroom(session, groom);
+        checkNotLocked(session, "tiếp tục buổi tập");
+        simulation.resumeTraining(session);
+        return toDto(session);
+    }
+
+    @Transactional
+    public TrainingSessionDTO acknowledgeAlert(Integer sessionId) {
+        User user = currentUser();
+        TrainingSession session = findSession(sessionId);
+        if (!"Trainer".equalsIgnoreCase(user.getRoleName())) {
+            throw new AccessDeniedException("Chỉ HLV phụ trách ngựa mới được xác nhận cảnh báo");
+        }
+        horseAccessGuard.checkAssigned(session.getTrainingPlan() != null ? session.getTrainingPlan().getHorse() : null);
+        simulation.acknowledge(session, user);
+        return toDto(session);
+    }
+
     public TrainingSessionDTO toDto(TrainingSession s) {
         List<SessionReading> list = readingView.load(List.of(s)).get(s.getSessionId());
         HeartRateRange heartRateRange = readingView.heartRateRange(s);
-        return TrainingSessionDTO.builder()
+        TrainingSessionDTO dto = TrainingSessionDTO.builder()
                 .sessionId(s.getSessionId())
                 .sessionDate(s.getSessionDate())
                 .activityType(s.getActivityType())
@@ -260,6 +298,8 @@ public class SessionMonitorService {
                 .recovery(readingView.phase(list, SessionReading.PHASE_RECOVERY))
                 .vetCaseCode(sessionVetLink.caseCodes(List.of(s.getSessionId())).get(s.getSessionId()))
                 .build();
+        if (SimulationRules.isSimulated(s)) simulationView.load(List.of(s)).fill(dto, s, list);
+        return dto;
     }
 
     private void applyPhaseAdjustment(TrainingSession session, SessionResumeRequestDTO request) {

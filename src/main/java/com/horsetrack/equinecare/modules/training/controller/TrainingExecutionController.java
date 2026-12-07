@@ -89,6 +89,22 @@ public class TrainingExecutionController {
         return ResponseEntity.ok(ApiResponse.ok("Đã ghi nhận nhịp tim hồi phục", sessionMonitorService.addRecovery(sessionId, request)));
     }
 
+    // Phiên mô phỏng: ngựa hồi phục trước lần vượt ngưỡng thứ 5 (chưa báo HLV) thì Groom cho tập tiếp
+    @PutMapping("/{sessionId}/resume-training")
+    @PreAuthorize("hasAuthority('Groom')")
+    @Operation(summary = "Groom cho phiên mô phỏng tập tiếp sau hồi phục", description = "Chỉ khi ngựa đã hồi phục (recoveryState RECOVERED) và chưa có cảnh báo nào gửi HLV; còn cảnh báo thì 409.")
+    public ResponseEntity<ApiResponse<com.horsetrack.equinecare.modules.training.dto.TrainingSessionDTO>> resumeTraining(@PathVariable Integer sessionId) {
+        return ResponseEntity.ok(ApiResponse.ok("Tiếp tục tập sau hồi phục", sessionMonitorService.resumeTraining(sessionId)));
+    }
+
+    // HLV xác nhận đã nhận cảnh báo (UNSEEN sang ACKNOWLEDGED) trước khi dừng hoặc điều chỉnh
+    @PutMapping("/{sessionId}/acknowledge-alert")
+    @PreAuthorize("hasAuthority('Trainer')")
+    @Operation(summary = "HLV xác nhận cảnh báo", description = "Chuyển các cảnh báo Chưa xem sang Đã nhận. Không còn cảnh báo mới thì 400.")
+    public ResponseEntity<ApiResponse<com.horsetrack.equinecare.modules.training.dto.TrainingSessionDTO>> acknowledgeAlert(@PathVariable Integer sessionId) {
+        return ResponseEntity.ok(ApiResponse.ok("Đã nhận cảnh báo", sessionMonitorService.acknowledgeAlert(sessionId)));
+    }
+
     // HLV điều chỉnh và cho tập tiếp ngay; khóa huấn luyện y tế vẫn có hiệu lực.
     @PutMapping("/{sessionId}/resume")
     @PreAuthorize("hasAuthority('Trainer')")

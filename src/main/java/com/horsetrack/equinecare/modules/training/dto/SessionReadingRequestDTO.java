@@ -23,4 +23,7 @@ public class SessionReadingRequestDTO {
     @NotNull(message = "Tốc độ là bắt buộc")
     @DecimalMin(value = "0.0", message = "Tốc độ không được âm") @DecimalMax(value = "100.0", message = "Tốc độ tối đa 100 km/h")
     private BigDecimal speedKmh;
+
+    // true: số đo do FE mô phỏng mỗi 1,8 giây (đếm 5 lần vượt ngưỡng liên tiếp mới tạm dừng)
+    private Boolean simulated;
 }

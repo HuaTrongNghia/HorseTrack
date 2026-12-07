@@ -27,4 +27,5 @@ public class SessionReadingDTO {
     private Integer minHeartRate;
     private Integer maxHeartRate;
     private List<String> alertReasons;
+    private Boolean simulated;
 }

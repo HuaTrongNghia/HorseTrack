@@ -63,6 +63,25 @@ public class TrainingSession {
     @Column(name = "paused_reason", length = 500)
     private String pausedReason;
 
+    // Mô phỏng nhịp tim: đếm số đo vượt ngưỡng liên tiếp, quãng đường đã chạy và giai đoạn hồi phục (null / RECOVERING / RECOVERED)
+    @Column(name = "simulated")
+    private Boolean simulated;
+
+    @Column(name = "consecutive_exceed_count")
+    private Integer consecutiveExceedCount;
+
+    @Column(name = "distance_covered_m", precision = 10, scale = 2)
+    private java.math.BigDecimal distanceCoveredM;
+
+    @Column(name = "recovery_state", length = 20)
+    private String recoveryState;
+
+    @Column(name = "recovery_started_at")
+    private LocalDateTime recoveryStartedAt;
+
+    @Column(name = "recovery_duration_seconds")
+    private Integer recoveryDurationSeconds;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "plan_id", nullable = false)
     private TrainingPlan trainingPlan;

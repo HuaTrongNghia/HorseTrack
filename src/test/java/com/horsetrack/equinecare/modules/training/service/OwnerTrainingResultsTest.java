@@ -67,7 +67,9 @@ class OwnerTrainingResultsTest {
     void setUp() {
         plan.addSession(session);
         execution = new TrainingExecutionServiceImpl(sessions, plans, users, activator, new HorseAccessGuard(users),
-                null, null, null, null, readings, lifecycle, null, new AppNotificationService(notifications, users));
+                null, null, null, null, readings, lifecycle, null, new AppNotificationService(notifications, users),
+                new SimulationView(org.mockito.Mockito.mock(com.horsetrack.equinecare.modules.training.repository.TrainingAlertRepository.class),
+                        org.mockito.Mockito.mock(com.horsetrack.equinecare.modules.training.repository.TrainingPlanAdjustmentRepository.class)), null);
     }
 
     @AfterEach

@@ -114,6 +114,8 @@ DELETE FROM Vet_Cases WHERE horse_id = @HorseId;      -- trước training_sessi
 DELETE FROM Vaccinations WHERE horse_id = @HorseId;
 
 -- ---------- 6. Huấn luyện ----------
+IF OBJECT_ID('dbo.Training_Alerts', 'U') IS NOT NULL DELETE FROM Training_Alerts WHERE session_id IN (SELECT id FROM @Sessions);
+IF OBJECT_ID('dbo.Training_Plan_Adjustments', 'U') IS NOT NULL DELETE FROM Training_Plan_Adjustments WHERE session_id IN (SELECT id FROM @Sessions);
 DELETE FROM Session_Readings WHERE session_id IN (SELECT id FROM @Sessions)
                                 OR training_day_id IN (SELECT id FROM @Days) OR training_day_id IN (SELECT id FROM @Sessions);
 DELETE FROM Session_Alerts WHERE training_day_id IN (SELECT id FROM @Days) OR training_day_id IN (SELECT id FROM @Sessions);
