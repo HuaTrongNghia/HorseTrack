@@ -1,8 +1,15 @@
 -- Chạy sau khi sao lưu, TRƯỚC khi bật bản BE này.
 -- Mô phỏng nhịp tim và cảnh báo khi tập: cột theo dõi phiên mô phỏng, bảng cảnh báo gửi HLV và bảng điều chỉnh giáo án.
--- Chạy lại nhiều lần vẫn an toàn (chỉ thêm khi chưa có).
+-- Chạy lại an toàn: giữ dữ liệu, tạo lại index/check phù hợp khi cần.
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
+SET ANSI_NULLS ON;
+SET ANSI_PADDING ON;
+SET ANSI_WARNINGS ON;
+SET ARITHABORT ON;
+SET CONCAT_NULL_YIELDS_NULL ON;
+SET QUOTED_IDENTIFIER ON;
+SET NUMERIC_ROUNDABORT OFF;
 
 BEGIN TRAN;
 
@@ -21,6 +28,27 @@ IF COL_LENGTH('dbo.Training_Sessions', 'recovery_duration_seconds') IS NULL
 
 IF COL_LENGTH('dbo.Session_Readings', 'simulated') IS NULL
     ALTER TABLE dbo.Session_Readings ADD simulated BIT NULL;
+
+-- Compile after ADD; preserve one manual reading/segment, allow repeated simulated/recovery samples.
+EXEC sys.sp_executesql N'
+DROP INDEX IF EXISTS UX_Session_Readings_segment ON dbo.Session_Readings;
+IF OBJECT_ID(''dbo.CK_Session_Readings_segment'', ''C'') IS NOT NULL
+    ALTER TABLE dbo.Session_Readings DROP CONSTRAINT CK_Session_Readings_segment;
+UPDATE dbo.Session_Readings SET simulated = 0 WHERE simulated IS NULL;
+IF EXISTS(SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID(''dbo.Session_Readings'')
+          AND name=''simulated'' AND is_nullable=1)
+    ALTER TABLE dbo.Session_Readings ALTER COLUMN simulated BIT NOT NULL;
+IF EXISTS(SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID(''dbo.Session_Readings'')
+          AND name=''simulated'' AND default_object_id=0)
+    ALTER TABLE dbo.Session_Readings ADD CONSTRAINT DF_Session_Readings_simulated DEFAULT(0) FOR simulated;
+CREATE UNIQUE INDEX UX_Session_Readings_segment ON dbo.Session_Readings(session_id,segment_no)
+    WHERE segment_no IS NOT NULL AND simulated = 0;
+ALTER TABLE dbo.Session_Readings WITH CHECK ADD CONSTRAINT CK_Session_Readings_segment CHECK
+    (segment_no IS NULL OR (segment_no BETWEEN 1 AND 3
+     AND (reading_phase=''SESSION'' OR (simulated=1 AND reading_phase=''RECOVERY''))
+     AND segment_start_m IS NOT NULL AND segment_end_m IS NOT NULL
+     AND segment_start_m >= 0 AND segment_end_m > segment_start_m));
+';
 
 IF OBJECT_ID('dbo.Training_Alerts', 'U') IS NULL
 BEGIN
