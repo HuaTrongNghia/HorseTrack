@@ -81,7 +81,7 @@ Các điều kiện chặn gồm giáo án/buổi tập chưa kết thúc, ca kh
 
 Sau duyệt, làm mới danh sách ngựa và yêu cầu. Ngựa được đánh dấu đã xóa, rời danh sách vận hành và phần chi tiết ngựa. BE giữ lịch sử đã phát sinh cho hóa đơn, y tế và nhật ký. Danh sách yêu cầu vẫn có tên ngựa để tra cứu. Sau từ chối, ngựa tiếp tục xuất hiện trong danh sách.
 
-Thông báo chuông dùng các loại `HORSE_DELETION_REQUESTED`, `HORSE_DELETED`, `HORSE_DELETION_APPROVED`, `HORSE_DELETION_REJECTED`. Quản lý nhận yêu cầu mới. Chủ ngựa nhận kết quả. HLV phụ trách, bác sĩ có liên quan và nhân viên khu chuồng nhận thông báo khi xóa. FE có thể mở danh sách yêu cầu ở `/manager/horses` và `/owner/horses`, đồng thời tiếp tục hỗ trợ cửa sổ đọc toàn bộ thông báo.
+Thông báo chuông dùng các loại `HORSE_DELETION_REQUESTED`, `HORSE_DELETED`, `HORSE_DELETION_APPROVED`, `HORSE_DELETION_REJECTED`. Quản lý nhận yêu cầu mới. Chủ ngựa nhận kết quả. HLV phụ trách, bác sĩ có liên quan và nhân viên khu chuồng nhận thông báo khi xóa. FE có thể mở danh sách yêu cầu ở `/manager` và `/owner`, đồng thời tiếp tục hỗ trợ cửa sổ đọc toàn bộ thông báo.
 
 Chuồng được trả lại chuyển NEEDS_CLEANING, tự sinh việc CLEAN cho nhân viên khu đó. Nếu chưa có nhân viên đủ điều kiện phụ trách khu, quản lý cần phân công trước khi duyệt xóa ngựa.
 
@@ -96,3 +96,7 @@ Sao lưu database và kiểm tra bản sao lưu trước khi chạy migration. V
 Nếu database chưa có bản quãng đường hoặc mô phỏng trước đó, cài `training_distance_segments.sql` rồi `training_heart_rate_simulation.sql` trước ba file trên. Script chín đoạn thêm `Training_Sessions.segment_count`. Giá trị null của phiên cũ có nghĩa bố cục ba đoạn, vì vậy giữ nguyên dữ liệu này. Script giáo án cho phép `Training_Plans.end_date` null. Script xóa thêm `Horses.deleted_at` và bảng `Horse_Deletion_Requests`.
 
 Các script được chuẩn bị trong source cho lần triển khai. Database đang chạy chưa được thay đổi trong công việc này.
+
+## Kết quả kiểm tra BE
+
+Đã chạy Maven package sau khi biên dịch lại toàn bộ. Có 225 test thuộc 41 lớp, tất cả đều thành công. Các migration cần được áp dụng trước khi chạy phiên bản BE mới. Việc hiển thị biểu đồ, form và danh sách yêu cầu cần được FE triển khai theo các mục ở trên.

@@ -51,7 +51,7 @@ public class HorseDeletionService {
                 "horseId=" + horseId + " | reason=" + reason);
         notifications.pushAll(users.findByRoleNameInAndIsActiveTrue(List.of("Club Manager")),
                 "HORSE_DELETION_REQUESTED", "Yêu cầu xóa ngựa " + horse.getHorseName(),
-                owner.getFullName() + " yêu cầu xóa ngựa " + horse.getHorseName() + ". Lý do: " + reason, "/manager/horses");
+                owner.getFullName() + " yêu cầu xóa ngựa " + horse.getHorseName() + ". Lý do: " + reason, "/manager");
         return HorseDeletionRequestDTO.from(row);
     }
 
@@ -100,7 +100,7 @@ public class HorseDeletionService {
                         + " | status=" + row.getStatus() + " | ownerReason=" + row.getReason() + " | decisionNote=" + note);
         notifications.push(horse.getOwner(), "HORSE_DELETION_" + row.getStatus(),
                 (approve ? "Đã duyệt" : "Đã từ chối") + " yêu cầu xóa ngựa " + horse.getHorseName(),
-                "Quản lý đã " + (approve ? "duyệt" : "từ chối") + " yêu cầu xóa. Lý do: " + note, "/owner/horses");
+                "Quản lý đã " + (approve ? "duyệt" : "từ chối") + " yêu cầu xóa. Lý do: " + note, "/owner");
         return HorseDeletionRequestDTO.from(row);
     }
 
