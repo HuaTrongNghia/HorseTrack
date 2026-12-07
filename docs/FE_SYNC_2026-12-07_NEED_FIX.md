@@ -95,7 +95,7 @@ Sao lưu database và kiểm tra bản sao lưu trước khi chạy migration. V
 
 Nếu database chưa có bản quãng đường hoặc mô phỏng trước đó, cài `training_distance_segments.sql` rồi `training_heart_rate_simulation.sql` trước ba file trên. Script chín đoạn thêm `Training_Sessions.segment_count`. Giá trị null của phiên cũ có nghĩa bố cục ba đoạn, vì vậy giữ nguyên dữ liệu này. Script giáo án cho phép `Training_Plans.end_date` null. Script xóa thêm `Horses.deleted_at` và bảng `Horse_Deletion_Requests`.
 
-Các script được chuẩn bị trong source cho lần triển khai. Database đang chạy chưa được thay đổi trong công việc này.
+Ngày 07/12/2026, ba migration đã được áp dụng lên EquineCareDB trước khi deploy. Đã tạo bản sao lưu COPY_ONLY CHECKSUM và kiểm tra RESTORE VERIFYONLY thành công tại `/var/opt/mssql/data/EquineCareDB_pre_needfix_20261207_c4ae8c12e84e.bak`. Đã xác nhận các cột mới, bảng yêu cầu xóa và end_date cho phép null.
 
 ## Kết quả kiểm tra BE
 
