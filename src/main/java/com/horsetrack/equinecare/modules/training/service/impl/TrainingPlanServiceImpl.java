@@ -285,7 +285,7 @@ public class TrainingPlanServiceImpl implements TrainingPlanService {
 
         // Ngày tập phải nằm trong thời gian của giáo án
         LocalDate day = request.getSessionDate().toLocalDate();
-        if (day.isBefore(plan.getStartDate()) || day.isAfter(plan.getEndDate())) {
+        if (day.isBefore(plan.getStartDate()) || (plan.getEndDate() != null && day.isAfter(plan.getEndDate()))) {
             throw new IllegalArgumentException("Ngày tập " + day + " nằm ngoài thời gian giáo án (" + plan.getStartDate() + " đến " + plan.getEndDate() + ").");
         }
 
@@ -368,7 +368,7 @@ public class TrainingPlanServiceImpl implements TrainingPlanService {
         // Trainer chỉ lập giáo án cho ngựa được Club Manager phân công cho mình
         horseAccessGuard.checkAssigned(horse);
 
-        if (request.getEndDate().isBefore(request.getStartDate())) {
+        if (request.getEndDate() != null && request.getEndDate().isBefore(request.getStartDate())) {
             throw new IllegalArgumentException("Ngày kết thúc (endDate) không được nhỏ hơn ngày bắt đầu (startDate).");
         }
         if (request.getStartDate().isBefore(LocalDate.now())) {
@@ -427,7 +427,7 @@ public class TrainingPlanServiceImpl implements TrainingPlanService {
         if (Boolean.TRUE.equals(horse.getIsLocked())) {
             throw new IllegalArgumentException("Ngựa đang bị khóa y tế, không thể điều chỉnh giáo án.");
         }
-        if (request.getEndDate().isBefore(request.getStartDate())) {
+        if (request.getEndDate() != null && request.getEndDate().isBefore(request.getStartDate())) {
             throw new IllegalArgumentException("Ngày kết thúc (endDate) không được nhỏ hơn ngày bắt đầu (startDate).");
         }
         if (!request.getStartDate().equals(plan.getStartDate()) && request.getStartDate().isBefore(LocalDate.now())) {
@@ -446,7 +446,7 @@ public class TrainingPlanServiceImpl implements TrainingPlanService {
                 continue;
             }
             LocalDate day = session.getSessionDate().toLocalDate();
-            if (day.isBefore(request.getStartDate()) || day.isAfter(request.getEndDate())) {
+            if (day.isBefore(request.getStartDate()) || (request.getEndDate() != null && day.isAfter(request.getEndDate()))) {
                 throw new IllegalArgumentException("Buổi tập #" + session.getSessionId() + " ngày " + day.format(fmt)
                         + " nằm ngoài khoảng mới. Hủy buổi đó hoặc chọn ngày bao trùm các buổi chưa xác nhận.");
             }
@@ -531,7 +531,7 @@ public class TrainingPlanServiceImpl implements TrainingPlanService {
     // Báo Mã phu có buổi đang chờ xác nhận (mỗi người một lần) để xem lại cách thực hiện trước khi xác nhận
     private void notifyAdjustedPlan(TrainingPlan plan, String type, String track, DateTimeFormatter fmt) {
         String message = "HLV đã điều chỉnh giáo án \"" + plan.getPlanName() + "\" của ngựa " + plan.getHorse().getHorseName()
-                + ": loại " + type + ", " + track + ", từ " + plan.getStartDate().format(fmt) + " đến " + plan.getEndDate().format(fmt)
+                + ": loại " + type + ", " + track + ", từ " + plan.getStartDate().format(fmt) + (plan.getEndDate() == null ? "" : " đến " + plan.getEndDate().format(fmt))
                 + ". Xem lại cách thực hiện trước khi xác nhận buổi tập.";
         plan.getSessions().stream()
                 .filter(s -> "PENDING".equalsIgnoreCase(s.getStatus()))

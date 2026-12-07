@@ -167,7 +167,7 @@ public class MedicalService {
     @Transactional
     public MedicalCaseDTO reportCase(CaseReportRequestDTO dto) {
         User reporter = currentUser();
-        Horse horse = horseRepository.findById(dto.getHorseId())
+        Horse horse = horseRepository.findByIdForUpdate(dto.getHorseId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ngựa với ID: " + dto.getHorseId()));
 
         checkReportAccess(horse, reporter);

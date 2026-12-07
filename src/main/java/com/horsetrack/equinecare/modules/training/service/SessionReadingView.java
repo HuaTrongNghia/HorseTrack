@@ -65,6 +65,8 @@ public class SessionReadingView {
 
     public static SessionReadingDTO toDto(SessionReading r) {
         String reasons = r.getAlertReasonCodes();
+        var segment = r.getSegmentNo() == null || r.getSession() == null ? null
+                : SessionDistanceTracking.segment(r.getSession(), r.getSegmentNo(), r.getSegmentStartM(), r.getSegmentEndM(), true);
         return SessionReadingDTO.builder()
                 .readingId(r.getReadingId())
                 .time(r.getRecordedAt() != null ? r.getRecordedAt().format(HHMM) : null)
@@ -72,6 +74,9 @@ public class SessionReadingView {
                 .heartRate(r.getHeartRateBpm())
                 .speedKmh(r.getSpeedKmh())
                 .segmentNo(r.getSegmentNo())
+                .stageNo(segment == null ? null : segment.stageNo())
+                .subsegmentNo(segment == null ? null : segment.subsegmentNo())
+                .segmentLabel(segment == null ? null : segment.label())
                 .segmentStartM(r.getSegmentStartM())
                 .segmentEndM(r.getSegmentEndM())
                 .thresholdExceeded(r.getThresholdExceeded())

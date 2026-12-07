@@ -111,6 +111,33 @@ class HeartRateSimulationTest {
     }
 
     @Test
+    void newSimulationMovesAcrossAllNineSegmentsAndReportsTheirLabels() {
+        session.setSegmentCount(9);
+        session.setTotalDistanceM(new BigDecimal("1000"));
+        for (int i = 0; i < 37; i++) service.addReading(session, reading(120, "10"), r -> {});
+        assertThat(saved.stream().map(SessionReading::getSegmentNo).toList())
+                .isSorted().contains(1, 2, 3, 4, 5, 6, 7, 8, 9);
+        assertThat(session.getDistanceCoveredM()).isEqualByComparingTo("1000");
+        assertThat(SessionReadingView.toDto(saved.getFirst()).getSegmentLabel()).isEqualTo("1.1");
+        assertThat(SessionReadingView.toDto(saved.getLast()).getSegmentLabel()).isEqualTo("3.3");
+        assertThat(SessionDistanceTracking.segments(session, saved)).hasSize(9)
+                .allMatch(SessionDistanceTracking.Segment::recorded);
+    }
+
+    @Test
+    void pausedAndRecoverySamplesAreStationaryDespiteClientRunningSpeed() {
+        for (int i = 0; i < 5; i++) service.addReading(session, reading(175, "30"), r -> {});
+        BigDecimal pausedDistance = session.getDistanceCoveredM();
+        service.addReading(session, reading(175, "90"), r -> {});
+        assertThat(saved.getLast().getSpeedKmh()).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(saved.getLast().getAlertReasonCodes()).doesNotContain("SPEED_HIGH");
+        assertThat(session.getDistanceCoveredM()).isEqualByComparingTo(pausedDistance);
+        service.addRecovery(session, recovery(150));
+        assertThat(saved.getLast().getSpeedKmh()).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(session.getDistanceCoveredM()).isEqualByComparingTo(pausedDistance);
+    }
+
+    @Test
     void recoveryBeforeTheFifthReadingLetsTheGroomContinue() {
         service.addReading(session, reading(175, "30"), r -> {});
         service.addRecovery(session, recovery(150));

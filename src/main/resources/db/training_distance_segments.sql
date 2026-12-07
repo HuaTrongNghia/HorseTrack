@@ -23,7 +23,7 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID('dbo.Session_
     WHERE segment_no IS NOT NULL;
 IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name='CK_Session_Readings_segment')
     ALTER TABLE dbo.Session_Readings ADD CONSTRAINT CK_Session_Readings_segment CHECK
-    (segment_no IS NULL OR (reading_phase='SESSION' AND segment_no BETWEEN 1 AND 3
+    (segment_no IS NULL OR (reading_phase='SESSION' AND segment_no BETWEEN 1 AND 9
      AND segment_start_m IS NOT NULL AND segment_end_m IS NOT NULL
      AND segment_start_m >= 0 AND segment_end_m > segment_start_m));
 COMMIT;

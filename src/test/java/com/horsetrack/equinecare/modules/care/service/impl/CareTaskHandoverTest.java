@@ -47,6 +47,21 @@ class CareTaskHandoverTest {
     }
 
     @Test
+    void cleaningCannotCompleteWhileGroomIsTrainingEvenWithoutAHorseInStall() {
+        var guard = mock(com.horsetrack.equinecare.modules.care.service.HorseScheduleGuard.class);
+        var cleaningService = new CareTaskServiceImpl(tasks, null, null, users, horses, null,
+                null, null, null, null, null, guard, null, nutritionScope);
+        when(tasks.findByIdForUpdate(8)).thenReturn(Optional.of(
+                CareTask.builder().taskId(8).groom(groom).taskType("CLEAN").status("TODO").build()));
+        doThrow(new IllegalArgumentException("Đang thực hiện phiên tập"))
+                .when(guard).assertGroomCanClean(1);
+
+        assertThatThrownBy(() -> cleaningService.completeTask(8))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("phiên tập");
+        verify(tasks, never()).save(any());
+    }
+
+    @Test
     void checksFreshAssignmentAfterLockingHorse() {
         when(tasks.findHorseIdByTaskId(8)).thenReturn(Optional.of(20));
         when(horses.findByIdForUpdate(20)).thenReturn(Optional.of(horse));

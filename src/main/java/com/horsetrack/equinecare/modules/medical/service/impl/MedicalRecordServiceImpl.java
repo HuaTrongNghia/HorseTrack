@@ -50,8 +50,7 @@ public class MedicalRecordServiceImpl implements MedicalRecordService {
                 .orElseThrow(() -> new RuntimeException("Veterinarian not found"));
 
         boolean ordersLockout = Boolean.TRUE.equals(request.getIsLockoutOrdered());
-        Horse horse = (ordersLockout ? horseRepository.findByIdForUpdate(request.getHorseId())
-                : horseRepository.findById(request.getHorseId()))
+        Horse horse = horseRepository.findByIdForUpdate(request.getHorseId())
                 .orElseThrow(() -> new RuntimeException("Horse not found"));
 
         if (request.getPrescriptionItems() != null) {

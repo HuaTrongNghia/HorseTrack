@@ -28,7 +28,7 @@ public class TrainingPlanCreateRequestDTO {
     @FutureOrPresent(message = "Ngày bắt đầu không được ở trong quá khứ")
     private LocalDate startDate;
 
-    @NotNull(message = "Ngày kết thúc (endDate) là bắt buộc")
+    // Optional for older clients; omitted endDate creates an open-ended plan.
     private LocalDate endDate;
 
     @Size(max = 500, message = "Mục tiêu (goal) không được vượt quá 500 ký tự")

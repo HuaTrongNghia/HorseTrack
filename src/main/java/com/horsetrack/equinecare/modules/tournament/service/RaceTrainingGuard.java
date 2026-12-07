@@ -23,7 +23,7 @@ public class RaceTrainingGuard {
 
     /** Cường độ (đã chuẩn hóa LOW / MEDIUM / HIGH) áp dụng cho các ngày [from, to]; vi phạm thì báo lỗi kèm lý do */
     public void assertAllowed(Horse horse, LocalDate from, LocalDate to, String intensity, String action) {
-        if (horse == null || from == null || to == null || !HIGH.equalsIgnoreCase(intensity)) {
+        if (horse == null || from == null || !HIGH.equalsIgnoreCase(intensity)) {
             return;
         }
         // Những ngày đã qua không còn ảnh hưởng
@@ -31,13 +31,15 @@ public class RaceTrainingGuard {
         if (from.isBefore(today)) {
             from = today;
         }
-        if (to.isBefore(from)) {
+        if (to != null && to.isBefore(from)) {
             return;
         }
-        for (CompetitionEntry e : entryRepository.findByHorseAndRaceDateBetween(horse.getHorseId(), CompetitionEntry.TRAINER_CONFIRMED, from, to.plusDays(SAFE_DAYS))) {
+        // SQL Server DATE ends at 9999-12-31; an open plan still checks every scheduled race.
+        LocalDate lastRace = to == null ? LocalDate.of(9999, 12, 31) : to.plusDays(SAFE_DAYS);
+        for (CompetitionEntry e : entryRepository.findByHorseAndRaceDateBetween(horse.getHorseId(), CompetitionEntry.TRAINER_CONFIRMED, from, lastRace)) {
             LocalDate race = e.getCompetition().getStartDate();
             LocalDate windowStart = race.minusDays(SAFE_DAYS);
-            if (!to.isBefore(windowStart) && !from.isAfter(race)) {
+            if ((to == null || !to.isBefore(windowStart)) && !from.isAfter(race)) {
                 throw new IllegalArgumentException("Không thể " + action + " cường độ Cao: ngựa " + horse.getHorseName() + " đang chuẩn bị thi giải "
                         + e.getCompetition().getCompetitionName() + " ngày " + race + " (đề xuất " + RaceNotifier.code(e) + ", "
                         + RaceNotifier.label(e.getStatus()) + "). Trong " + SAFE_DAYS + " ngày trước ngày thi (từ " + windowStart + " đến " + race

@@ -49,7 +49,8 @@ class MedicalIncidentRoutingTest {
     @BeforeEach void login() {
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken("groom", null, List.of()));
         when(users.findByUsername("groom")).thenReturn(Optional.of(groom));
-        when(horses.findById(10)).thenReturn(Optional.of(horse));
+        lenient().when(horses.findById(10)).thenReturn(Optional.of(horse));
+        when(horses.findByIdForUpdate(10)).thenReturn(Optional.of(horse));
         when(grooms.findById(2)).thenReturn(Optional.of(GroomProfile.builder().assignedBarnZone("A").build()));
     }
     @AfterEach void logout() { SecurityContextHolder.clearContext(); }
@@ -64,6 +65,7 @@ class MedicalIncidentRoutingTest {
                 .sessionDate(LocalDateTime.now()).trainingPlan(TrainingPlan.builder().horse(horse).headTrainer(trainer).build()).build();
         when(sessions.findByTrainingPlan_Horse_HorseIdAndStatusInOrderBySessionIdDesc(eq(10), anyCollection())).thenReturn(List.of(session));
         var result = service.reportCase(report());
+        verify(horses).findByIdForUpdate(10);
         assertThat(result.getRecipientRole()).isEqualTo("Trainer");
         assertThat(result.getTrainingSessionId()).isEqualTo(7);
         assertThat(result.getCaseId()).isNull();

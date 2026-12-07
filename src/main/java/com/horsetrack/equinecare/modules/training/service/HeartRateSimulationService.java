@@ -63,6 +63,8 @@ public class HeartRateSimulationService {
 
         HeartRateRange range = readingView.heartRateRange(session);
         BigDecimal maxSpeed = readingView.maxSpeedKmh(session);
+        // A paused horse is stationary even if the client keeps sending the previous running speed.
+        BigDecimal speed = running ? request.getSpeedKmh() : BigDecimal.ZERO;
         List<String> codes = new ArrayList<>();
         List<String> over = new ArrayList<>();
         String heartRateCode = range.alertReason(request.getHeartRate());
@@ -73,22 +75,22 @@ public class HeartRateSimulationService {
             codes.add(heartRateCode);
             over.add("Nhịp tim " + request.getHeartRate() + " bpm vượt ngưỡng " + range.max() + " bpm");
         }
-        if (request.getSpeedKmh().compareTo(maxSpeed) > 0) {
+        if (speed.compareTo(maxSpeed) > 0) {
             codes.add("SPEED_HIGH");
-            over.add("Tốc độ " + plain(request.getSpeedKmh()) + " km/h vượt ngưỡng " + plain(maxSpeed) + " km/h");
+            over.add("Tốc độ " + plain(speed) + " km/h vượt ngưỡng " + plain(maxSpeed) + " km/h");
         }
         boolean exceeded = !codes.isEmpty();
 
         BigDecimal total = session.getTotalDistanceM();
         BigDecimal before = SimulationRules.covered(session);
-        int segmentNo = SimulationRules.segmentNoAt(total, before);
-        SessionDistanceTracking.Segment segment = SimulationRules.bounds(total, segmentNo, before);
-        if (running) session.setDistanceCoveredM(SimulationRules.advance(total, before, request.getSpeedKmh(), tickSeconds));
+        int segmentNo = SimulationRules.segmentNoAt(session, before);
+        SessionDistanceTracking.Segment segment = SimulationRules.bounds(session, segmentNo, before);
+        if (running) session.setDistanceCoveredM(SimulationRules.advance(total, before, speed, tickSeconds));
 
         LocalDateTime now = LocalDateTime.now().withNano(0);
         readingRepository.save(SessionReading.builder()
                 .session(session).readingPhase(SessionReading.PHASE_SESSION).recordedAt(now)
-                .heartRateBpm(request.getHeartRate()).speedKmh(request.getSpeedKmh())
+                .heartRateBpm(request.getHeartRate()).speedKmh(speed)
                 .segmentNo(segmentNo).segmentStartM(segment.fromM()).segmentEndM(segment.toM())
                 .minHeartRate(range.min()).maxHeartRate(range.max())
                 .alertReasonCodes(String.join(",", codes)).thresholdExceeded(exceeded).simulated(true).build());
@@ -98,7 +100,7 @@ public class HeartRateSimulationService {
         if (count > 0 && count % SimulationRules.ALERT_EVERY == 0) {
             String reason = String.join(", ", over) + " " + count + " lần liên tiếp (mô phỏng).";
             alertRepository.save(TrainingAlert.builder()
-                    .session(session).exceedCount(count).heartRateBpm(request.getHeartRate()).speedKmh(request.getSpeedKmh())
+                    .session(session).exceedCount(count).heartRateBpm(request.getHeartRate()).speedKmh(speed)
                     .minHeartRate(range.min()).maxHeartRate(range.max()).alertReason(cut(reason, 500))
                     .status(TrainingAlert.UNSEEN).createdAt(now).build());
             if (running) {
@@ -137,8 +139,8 @@ public class HeartRateSimulationService {
         boolean safe = range.alertReason(request.getHeartRate()) == null;
         BigDecimal total = session.getTotalDistanceM();
         BigDecimal covered = SimulationRules.covered(session);
-        Integer segmentNo = total == null ? null : SimulationRules.segmentNoAt(total, covered);
-        SessionDistanceTracking.Segment segment = total == null ? null : SimulationRules.bounds(total, segmentNo, covered);
+        Integer segmentNo = total == null ? null : SimulationRules.segmentNoAt(session, covered);
+        SessionDistanceTracking.Segment segment = total == null ? null : SimulationRules.bounds(session, segmentNo, covered);
         readingRepository.save(SessionReading.builder()
                 .session(session).readingPhase(SessionReading.PHASE_RECOVERY).recordedAt(now)
                 .heartRateBpm(request.getHeartRate()).speedKmh(BigDecimal.ZERO)

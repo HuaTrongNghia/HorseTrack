@@ -39,10 +39,10 @@ public class StaffCreateRequestDTO {
     @Pattern(regexp = "^(Trainer|Veterinarian|Groom|Warehouse Manager)$", message = "Role must be Trainer, Veterinarian, Groom, or Warehouse Manager")
     private String roleName;
 
-    // Optional fields for specific roles
+    // Legacy optional input; new account forms no longer collect certificate numbers.
     private String licenseNumber;
 
-    /** Groom: khu chuồng phụ trách (cũng nhận tên barnZone). Bác sĩ: phòng khám. */
+    /** Groom: khu chuồng phụ trách (barnZone). Legacy vet clinic input remains optional. */
     @JsonAlias("barnZone")
     private String specialization;
 }

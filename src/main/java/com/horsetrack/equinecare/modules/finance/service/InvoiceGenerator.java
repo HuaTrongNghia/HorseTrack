@@ -68,7 +68,9 @@ public class InvoiceGenerator {
         int created = 0, existing = 0, zero = 0;
         List<String> codes = new ArrayList<>();
 
-        for (Horse horse : horseRepository.findAll()) {
+        for (Horse candidate : horseRepository.findAll().stream().sorted(java.util.Comparator.comparing(Horse::getHorseId)).toList()) {
+            Horse horse = horseRepository.findByIdForUpdate(candidate.getHorseId()).orElse(null);
+            if (horse == null) continue;
             // Chỉ ngựa đã được duyệt (đang có chuồng) và có chủ
             if (horse.getStall() == null || horse.getOwner() == null) {
                 continue;

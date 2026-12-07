@@ -23,6 +23,7 @@ import java.util.List;
 public class HorseCleanupService {
 
     private static final String[][] USAGE = {
+            {"Yêu cầu xóa ngựa", "SELECT COUNT(*) FROM Horse_Deletion_Requests WHERE horse_id = ?1"},
             {"Giáo án", "SELECT COUNT(*) FROM Training_Plans WHERE horse_id = ?1"},
             {"Ca khám", "SELECT COUNT(*) FROM Vet_Cases WHERE horse_id = ?1"},
             {"Bệnh án", "SELECT COUNT(*) FROM Medical_Records WHERE horse_id = ?1"},
@@ -47,7 +48,7 @@ public class HorseCleanupService {
         if (!StringUtils.hasText(reason) || reason.trim().length() < 5) {
             throw new IllegalArgumentException("Phải ghi lý do xóa (ít nhất 5 ký tự).");
         }
-        Horse horse = horseRepository.findById(horseId)
+        Horse horse = horseRepository.findByIdForUpdate(horseId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ngựa với ID: " + horseId));
         if (horse.getStall() != null) {
             throw new IllegalArgumentException("Ngựa " + horse.getHorseName() + " đã được duyệt và cấp chuồng " + horse.getStall().getStallCode()

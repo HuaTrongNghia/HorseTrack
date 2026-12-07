@@ -11,6 +11,29 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.*;
 
 class TrainingPlanPhasesTest {
+    @Test void openPlanSettingsContinueBeyondTheFirstYearAndHaveNoEndDate() {
+        plan.setEndDate(null);
+        plan.getPhases().addAll(TrainingPlanPhases.build(plan, List.of(settings()), 180));
+        assertThat(TrainingPlanPhases.phaseOn(plan, plan.getStartDate().plusYears(3))).isPresent();
+        assertThat(TrainingPlanPhases.phaseOn(plan, plan.getStartDate().minusDays(1))).isEmpty();
+        assertThat(TrainingPlanPhases.rangeOf(plan, plan.getPhases().getFirst())[1]).isNull();
+        var dto = TrainingPlanPhases.toDtos(plan, 180).getFirst();
+        assertThat(dto.getEndDate()).isNull();
+        assertThat(dto.getWeeks()).isNull();
+    }
+
+    @Test void finitePlanPhaseLookupStopsAtTheRealEndDate() {
+        plan.getPhases().addAll(TrainingPlanPhases.build(plan, List.of(settings()), 180));
+        assertThat(TrainingPlanPhases.phaseOn(plan, plan.getEndDate().plusDays(1))).isEmpty();
+    }
+
+    @Test void createRequestDoesNotRequireEndDate() {
+        try (var factory = jakarta.validation.Validation.buildDefaultValidatorFactory()) {
+            var request = com.horsetrack.equinecare.modules.training.dto.TrainingPlanCreateRequestDTO.builder()
+                    .horseId(1).planName("Plan").startDate(LocalDate.now()).build();
+            assertThat(factory.getValidator().validate(request)).isEmpty();
+        }
+    }
     private final TrainingPlan plan = TrainingPlan.builder().planName("Tập sức bền")
             .startDate(LocalDate.of(2027, 1, 1)).endDate(LocalDate.of(2027, 1, 10)).build();
 

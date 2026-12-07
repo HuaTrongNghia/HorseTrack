@@ -102,8 +102,8 @@ public class VaccinationService {
         InventoryItem item = itemForKind(request.getItemId(), kind);
         double dose = request.getDosePerHorse() != null ? request.getDosePerHorse() : 1.0;
         List<Vaccination> created = new ArrayList<>();
-        for (Integer horseId : new LinkedHashSet<>(request.getHorseIds())) {
-            Horse horse = horseRepository.findById(horseId)
+        for (Integer horseId : request.getHorseIds().stream().distinct().sorted().toList()) {
+            Horse horse = horseRepository.findByIdForUpdate(horseId)
                     .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ngựa với ID: " + horseId));
             if (horse.getStall() == null) {
                 throw new IllegalArgumentException("Ngựa " + horse.getHorseName() + " chưa được duyệt vào CLB.");

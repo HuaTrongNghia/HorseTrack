@@ -119,6 +119,9 @@ public class CareTaskServiceImpl implements CareTaskService {
 
     private CareTaskDTO mapToDTO(CareTask task) {
         Horse horse = task.getHorse();
+        boolean trainingBlocksCleaning = OPEN_STATUSES.contains(task.getStatus())
+                && "CLEAN".equalsIgnoreCase(task.getTaskType())
+                && scheduleGuard.isGroomTraining(task.getGroom() != null ? task.getGroom().getUserId() : null);
         return CareTaskDTO.builder()
                 .taskId(task.getTaskId())
                 .taskCode(task.getTaskCode())
@@ -141,7 +144,10 @@ public class CareTaskServiceImpl implements CareTaskService {
                 .dietNote(task.getDietNote())
                 .medicalDiet(task.getIsMedicalDiet())
                 .completableFrom(completableFrom(task))
-                .canComplete(OPEN_STATUSES.contains(task.getStatus()) && !feedTaskService.isExpired(task, LocalDateTime.now())
+                .completionBlockedReason(trainingBlocksCleaning
+                        ? "Bạn đang thực hiện phiên tập, hãy kết thúc phiên tập trước khi xác nhận dọn chuồng." : null)
+                .canComplete(OPEN_STATUSES.contains(task.getStatus()) && !trainingBlocksCleaning
+                        && !feedTaskService.isExpired(task, LocalDateTime.now())
                         && (completableFrom(task) == null || !LocalDateTime.now().isBefore(completableFrom(task))))
                 .build();
     }
@@ -214,6 +220,9 @@ public class CareTaskServiceImpl implements CareTaskService {
         }
         if ("DONE".equals(task.getStatus())) {
             throw new IllegalArgumentException("Công việc này đã được đánh dấu hoàn thành trước đó");
+        }
+        if ("CLEAN".equalsIgnoreCase(task.getTaskType())) {
+            scheduleGuard.assertGroomCanClean(user.getUserId());
         }
         // Bữa ăn theo thực đơn trễ quá hạn: không xác nhận nữa, hệ thống tự hủy và trả thức ăn về kho
         if (feedTaskService.isExpired(task, LocalDateTime.now())) {

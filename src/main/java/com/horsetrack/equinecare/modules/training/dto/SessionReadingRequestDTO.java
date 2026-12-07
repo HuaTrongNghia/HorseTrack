@@ -12,8 +12,8 @@ public class SessionReadingRequestDTO {
     // "HH:mm", "HH:mm:ss" (tính theo ngày của buổi tập) hoặc ISO "yyyy-MM-ddTHH:mm"; bỏ trống = bây giờ
     private String time;
 
-    @Min(value = 1, message = "Đoạn đường từ 1 đến 3")
-    @Max(value = 3, message = "Đoạn đường từ 1 đến 3")
+    @Min(value = 1, message = "Đoạn đường từ 1 đến 9")
+    @Max(value = 9, message = "Đoạn đường từ 1 đến 9")
     private Integer segmentNo;
 
     @NotNull(message = "Nhịp tim là bắt buộc")

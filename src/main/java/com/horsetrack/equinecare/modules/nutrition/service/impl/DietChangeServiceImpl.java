@@ -67,7 +67,7 @@ public class DietChangeServiceImpl implements DietChangeService {
     @Transactional(rollbackFor = Exception.class)
     public DietChangeResponseDTO createDietRequest(DietChangeRequestCreateDTO dto) {
         User user = getLoggedInUser();
-        Horse horse = horseRepository.findById(dto.getHorseId())
+        Horse horse = horseRepository.findByIdForUpdate(dto.getHorseId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ngựa với ID: " + dto.getHorseId()));
         // Trainer chỉ ngựa được phân công; Groom chỉ ngựa trong khu mình phụ trách
         horseAccessGuard.checkAssigned(horse);

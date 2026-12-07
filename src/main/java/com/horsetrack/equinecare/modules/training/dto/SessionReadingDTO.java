@@ -21,6 +21,9 @@ public class SessionReadingDTO {
     private Integer heartRate;
     private BigDecimal speedKmh;
     private Integer segmentNo;
+    private Integer stageNo;
+    private Integer subsegmentNo;
+    private String segmentLabel;
     private BigDecimal segmentStartM;
     private BigDecimal segmentEndM;
     private Boolean thresholdExceeded;

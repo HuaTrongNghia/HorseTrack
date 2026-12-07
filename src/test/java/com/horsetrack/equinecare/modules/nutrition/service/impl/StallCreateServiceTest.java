@@ -16,7 +16,7 @@ import static org.mockito.Mockito.*;
 class StallCreateServiceTest {
     private final StallRepository stalls = mock(StallRepository.class);
     private final AuditTrail audit = mock(AuditTrail.class);
-    private final StallServiceImpl service = new StallServiceImpl(stalls, null, null, audit, null);
+    private final StallServiceImpl service = new StallServiceImpl(stalls, null, null, audit, null, null);
 
     @Test
     void createsEmptyCleanStallAndPreservesExistingZoneSpelling() {

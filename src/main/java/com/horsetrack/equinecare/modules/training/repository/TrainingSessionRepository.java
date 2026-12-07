@@ -15,6 +15,8 @@ public interface TrainingSessionRepository extends JpaRepository<TrainingSession
     List<TrainingSession> findByTrainingPlan_Horse_HorseIdAndStatusInOrderBySessionIdDesc(
             Integer horseId, java.util.Collection<String> statuses);
 
+    boolean existsByAssignedTo_UserIdAndStatusIn(Integer userId, java.util.Collection<String> statuses);
+
     long countBySessionDateBetween(LocalDateTime startOfDay, LocalDateTime endOfDay);
 
     long countByTrainingPlan_Horse_AssignedTrainer_UserIdAndSessionDateBetween(Integer trainerId, LocalDateTime startOfDay, LocalDateTime endOfDay);

@@ -46,6 +46,17 @@ public class HorseResponseDTO {
 
     private Integer assignedTrainerId;   // HLV được Club Manager phân công
     private String assignedTrainerName;
+    private java.util.List<Caregiver> assignedGrooms;
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class Caregiver {
+        private Integer userId;
+        private String fullName;
+    }
+
 
     // Thành tích thi đấu (giải đã nhập kết quả), chỉ có ở GET /horses/{id}
     private java.util.List<RaceResult> raceResults;

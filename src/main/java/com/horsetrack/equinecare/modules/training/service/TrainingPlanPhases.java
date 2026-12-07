@@ -49,13 +49,14 @@ public final class TrainingPlanPhases {
         if (phases == null || phases.size() != 1) {
             throw new IllegalArgumentException("Mỗi giáo án cần đúng một bộ thông số huấn luyện.");
         }
-        long planDays = ChronoUnit.DAYS.between(plan.getStartDate(), plan.getEndDate()) + 1;
+        boolean openEnded = plan.getEndDate() == null;
+        long planDays = openEnded ? 7 : ChronoUnit.DAYS.between(plan.getStartDate(), plan.getEndDate()) + 1;
         long planWeeks = (planDays + 6) / 7;
         if (planDays < 1 || planWeeks > 52) {
             throw new IllegalArgumentException("Thời gian giáo án phải từ 1 ngày đến 52 tuần.");
         }
         int totalWeeks = phases.stream().mapToInt(p -> p.getWeeks() == null ? 0 : p.getWeeks()).sum();
-        if (totalWeeks > planWeeks) {
+        if (!openEnded && totalWeeks > planWeeks) {
             throw new IllegalArgumentException("Tổng số tuần các giai đoạn (" + totalWeeks + ") vượt thời gian giáo án ("
                     + planDays + " ngày, tối đa " + planWeeks + " tuần).");
         }
@@ -118,8 +119,15 @@ public final class TrainingPlanPhases {
 
     /** Giai đoạn chứa ngày day (rỗng nếu giáo án không chia giai đoạn hoặc ngày nằm ngoài các giai đoạn) */
     public static Optional<TrainingPlanPhase> phaseOn(TrainingPlan plan, LocalDate day) {
+        if (day.isBefore(plan.getStartDate()) || (plan.getEndDate() != null && day.isAfter(plan.getEndDate()))) {
+            return Optional.empty();
+        }
         LocalDate start = plan.getStartDate();
-        for (TrainingPlanPhase ph : sorted(plan)) {
+        List<TrainingPlanPhase> phases = sorted(plan);
+        for (TrainingPlanPhase ph : phases) {
+            if (plan.getEndDate() == null && ph == phases.getLast() && !day.isBefore(start)) {
+                return Optional.of(ph);
+            }
             LocalDate end = start.plusWeeks(ph.getDurationWeeks());
             if (!day.isBefore(start) && day.isBefore(end)) {
                 return Optional.of(ph);
@@ -132,9 +140,13 @@ public final class TrainingPlanPhases {
     /** Khoảng ngày [bắt đầu, kết thúc] của một giai đoạn (cắt theo ngày kết thúc giáo án) */
     public static LocalDate[] rangeOf(TrainingPlan plan, TrainingPlanPhase target) {
         LocalDate start = plan.getStartDate();
-        for (TrainingPlanPhase ph : sorted(plan)) {
+        List<TrainingPlanPhase> phases = sorted(plan);
+        for (TrainingPlanPhase ph : phases) {
             LocalDate end = start.plusWeeks(ph.getDurationWeeks());
             if (ph == target) {
+                if (plan.getEndDate() == null && ph == phases.getLast()) {
+                    return new LocalDate[]{start, null};
+                }
                 LocalDate last = end.minusDays(1);
                 return new LocalDate[]{start, plan.getEndDate() != null && last.isAfter(plan.getEndDate()) ? plan.getEndDate() : last};
             }
@@ -146,18 +158,16 @@ public final class TrainingPlanPhases {
     public static List<TrainingPlanPhaseDTO> toDtos(TrainingPlan plan, int defaultMaxHeartRate) {
         List<TrainingPlanPhaseDTO> list = new ArrayList<>();
         LocalDate today = LocalDate.now();
-        LocalDate start = plan.getStartDate();
         for (TrainingPlanPhase ph : sorted(plan)) {
-            LocalDate end = start.plusWeeks(ph.getDurationWeeks()).minusDays(1);
-            if (end.isAfter(plan.getEndDate())) {
-                end = plan.getEndDate();
-            }
+            LocalDate[] range = rangeOf(plan, ph);
+            LocalDate start = range[0];
+            LocalDate end = range[1];
             HeartRateRange heartRateRange = HeartRateRange.resolve(ph.getMinHeartRate(),
                     ph.getHrLimitBpm() != null ? ph.getHrLimitBpm() : defaultMaxHeartRate);
             list.add(TrainingPlanPhaseDTO.builder()
                     .phaseNo(ph.getPhaseNo())
                     .name(ph.getPhaseName())
-                    .weeks(ph.getDurationWeeks())
+                    .weeks(end == null ? null : ph.getDurationWeeks())
                     .intensity(ph.getIntensity())
                     .distanceM(ph.getDistanceM())
                     .targetSpeedKmh(ph.getTargetSpeedKmh())
@@ -167,9 +177,8 @@ public final class TrainingPlanPhases {
                     .maxHeartRate(heartRateRange.max())
                     .startDate(start)
                     .endDate(end)
-                    .current(!today.isBefore(start) && !today.isAfter(end))
+                    .current(!today.isBefore(start) && (end == null || !today.isAfter(end)))
                     .build());
-            start = start.plusWeeks(ph.getDurationWeeks());
         }
         return list;
     }

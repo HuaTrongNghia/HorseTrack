@@ -69,6 +69,10 @@ public class Horse {
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
+    // Archive approved departures while retaining invoice and medical history.
+    @Column(name = "deleted_at")
+    private LocalDateTime deletedAt;
+
     // Cột tính toán do DB tự sinh (HT-0001), chỉ đọc
     @Column(name = "horse_code", insertable = false, updatable = false)
     private String horseCode;

@@ -44,7 +44,7 @@ IF EXISTS(SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID(''dbo.Session_Read
 CREATE UNIQUE INDEX UX_Session_Readings_segment ON dbo.Session_Readings(session_id,segment_no)
     WHERE segment_no IS NOT NULL AND simulated = 0;
 ALTER TABLE dbo.Session_Readings WITH CHECK ADD CONSTRAINT CK_Session_Readings_segment CHECK
-    (segment_no IS NULL OR (segment_no BETWEEN 1 AND 3
+    (segment_no IS NULL OR (segment_no BETWEEN 1 AND 9
      AND (reading_phase=''SESSION'' OR (simulated=1 AND reading_phase=''RECOVERY''))
      AND segment_start_m IS NOT NULL AND segment_end_m IS NOT NULL
      AND segment_start_m >= 0 AND segment_end_m > segment_start_m));

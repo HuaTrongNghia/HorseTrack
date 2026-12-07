@@ -55,6 +55,17 @@ public class HorseScheduleGuard {
     @Value("${app.nutrition.evening-time:17:00}")
     private String eveningTime;
 
+    @Transactional(readOnly = true)
+    public boolean isGroomTraining(Integer groomId) {
+        return groomId != null && sessionRepository.existsByAssignedTo_UserIdAndStatusIn(groomId, SESSION_RUNNING);
+    }
+
+    public void assertGroomCanClean(Integer groomId) {
+        if (isGroomTraining(groomId)) {
+            throw new IllegalArgumentException("Bạn đang thực hiện phiên tập, hãy kết thúc phiên tập trước khi xác nhận dọn chuồng.");
+        }
+    }
+
     /** Buổi tập còn chiếm lịch của ngựa giao với khoảng [from, to) */
     @Transactional(readOnly = true)
     public Optional<TrainingSession> sessionClash(Integer horseId, LocalDateTime from, LocalDateTime to) {

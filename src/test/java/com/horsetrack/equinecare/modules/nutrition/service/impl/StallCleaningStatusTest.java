@@ -26,7 +26,8 @@ class StallCleaningStatusTest {
     private final UserRepository users = mock(UserRepository.class);
     private final GroomProfileRepository grooms = mock(GroomProfileRepository.class);
     private final CareTaskRepository tasks = mock(CareTaskRepository.class);
-    private final StallServiceImpl service = new StallServiceImpl(stalls, users, grooms, mock(AuditTrail.class), tasks);
+    private final com.horsetrack.equinecare.modules.care.service.HorseScheduleGuard guard = mock(com.horsetrack.equinecare.modules.care.service.HorseScheduleGuard.class);
+    private final StallServiceImpl service = new StallServiceImpl(stalls, users, grooms, mock(AuditTrail.class), tasks, guard);
     private final Stall stall = Stall.builder().stallId(9).stallCode("A-9").barnZone("A").cleanStatus("NEEDS_CLEANING").build();
 
     @AfterEach
@@ -58,6 +59,20 @@ class StallCleaningStatusTest {
         request.setStatus("CLEAN");
         var result = service.updateCleanStatus(9, request);
         assertThat(result.getCleanStatus()).isEqualTo("CLEAN");
+        verify(stalls, never()).save(any());
+    }
+
+    @Test
+    void activeTrainingBlocksDirectStallCleaningConfirmation() {
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken("groom", null, List.of()));
+        when(users.findByUsername("groom")).thenReturn(Optional.of(User.builder().userId(12).roleName("Groom").build()));
+        when(grooms.findById(12)).thenReturn(Optional.of(GroomProfile.builder().assignedBarnZone("A").build()));
+        when(stalls.findByIdForUpdate(9)).thenReturn(Optional.of(stall));
+        doThrow(new IllegalArgumentException("Đang thực hiện phiên tập")).when(guard).assertGroomCanClean(12);
+        StallCleanStatusDTO request = new StallCleanStatusDTO();
+        request.setStatus("CLEAN");
+        assertThatIllegalArgumentException().isThrownBy(() -> service.updateCleanStatus(9, request));
+        assertThat(stall.getCleanStatus()).isEqualTo("NEEDS_CLEANING");
         verify(stalls, never()).save(any());
     }
 

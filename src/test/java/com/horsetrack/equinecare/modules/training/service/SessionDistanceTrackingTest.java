@@ -18,6 +18,48 @@ class SessionDistanceTrackingTest {
         assertThat(segments.get(1).fromM()).isEqualByComparingTo("333.33");
         assertThat(segments.get(2).toM()).isEqualByComparingTo("1000");
     }
+    @Test void nineSegmentsHaveStageLabelsAndCoverDistanceWithoutGaps() {
+        session.setSegmentCount(9);
+        var segments = SessionDistanceTracking.segments(session, List.of());
+        assertThat(segments).hasSize(9);
+        assertThat(segments).extracting(SessionDistanceTracking.Segment::label)
+                .containsExactly("1.1", "1.2", "1.3", "2.1", "2.2", "2.3", "3.1", "3.2", "3.3");
+        assertThat(segments.getFirst().toM()).isEqualByComparingTo("111.11");
+        assertThat(segments.getLast().toM()).isEqualByComparingTo("1000");
+        for (int i = 1; i < segments.size(); i++) {
+            assertThat(segments.get(i).fromM()).isEqualByComparingTo(segments.get(i - 1).toM());
+        }
+    }
+    @Test void newLayoutRequiresAllNineReadingsAndRedistributesOnlyUnrecordedWork() {
+        session.setSegmentCount(9);
+        List<SessionReading> done = new ArrayList<>();
+        for (int n = 1; n <= 9; n++) {
+            var next = SessionDistanceTracking.next(session, done, n);
+            if (n == 4) {
+                assertThatThrownBy(() -> SessionDistanceTracking.assertCompletable(session, done))
+                        .isInstanceOf(IllegalArgumentException.class);
+                SessionDistanceTracking.adjustDistance(session, done, new BigDecimal("1200"));
+                next = SessionDistanceTracking.next(session, done, n);
+                assertThat(next.fromM()).isEqualByComparingTo("333.33");
+                assertThat(next.toM()).isEqualByComparingTo("477.78");
+            }
+            done.add(recorded(n, next.fromM().toPlainString(), next.toM().toPlainString()));
+        }
+        assertThatCode(() -> SessionDistanceTracking.assertCompletable(session, done)).doesNotThrowAnyException();
+        assertThat(done.getLast().getSegmentEndM()).isEqualByComparingTo("1200");
+        assertThatThrownBy(() -> SessionDistanceTracking.next(session, done, 10)).isInstanceOf(IllegalArgumentException.class);
+    }
+    @Test void savingReadingsDoesNotChangeTheInitiallyDisplayedNineBoundaries() {
+        session.setSegmentCount(9);
+        var initial = SessionDistanceTracking.segments(session, List.of());
+        List<SessionReading> done = new ArrayList<>();
+        for (int n = 1; n <= 9; n++) {
+            var next = SessionDistanceTracking.next(session, done, n);
+            assertThat(next.fromM()).isEqualByComparingTo(initial.get(n - 1).fromM());
+            assertThat(next.toM()).isEqualByComparingTo(initial.get(n - 1).toM());
+            done.add(recorded(n, next.fromM().toPlainString(), next.toM().toPlainString()));
+        }
+    }
     @Test void changingDistancePreservesRecordedSegmentAndRedistributesRemainder() {
         session.setTotalDistanceM(new BigDecimal("1200"));
         var segments = SessionDistanceTracking.segments(session, List.of(recorded(1,"0","333.33")));
@@ -60,5 +102,6 @@ class SessionDistanceTrackingTest {
         SessionDistanceTracking.initialize(session);
         assertThat(session.getTotalDistanceM()).isEqualByComparingTo("900");
         assertThat(session.getTargetSpeedKmh()).isEqualByComparingTo("25");
+        assertThat(session.getSegmentCount()).isEqualTo(9);
     }
 }

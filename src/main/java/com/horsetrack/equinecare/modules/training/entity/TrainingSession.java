@@ -51,6 +51,10 @@ public class TrainingSession {
     @Column(name = "total_distance_m", precision = 10, scale = 2)
     private java.math.BigDecimal totalDistanceM;
 
+    // Null retains the original three-segment layout for sessions already started.
+    @Column(name = "segment_count")
+    private Integer segmentCount;
+
     @Column(name = "target_speed_kmh", precision = 5, scale = 2)
     private java.math.BigDecimal targetSpeedKmh;
 

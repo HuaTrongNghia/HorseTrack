@@ -9,7 +9,7 @@ import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Quy tắc thuần của phiên mô phỏng: chia ba đoạn bằng nhau theo quãng đường đã chạy, cộng quãng đường, tổng hợp */
+/** Distance segments, movement and summary for simulated sessions. */
 public final class SimulationRules {
     public static final int ALERT_EVERY = 5;
     public static final String RECOVERING = "RECOVERING";
@@ -26,27 +26,30 @@ public final class SimulationRules {
         return session.getDistanceCoveredM() == null ? BigDecimal.ZERO.setScale(2) : session.getDistanceCoveredM();
     }
 
-    public static SessionDistanceTracking.Segment bounds(BigDecimal total, int segmentNo, BigDecimal covered) {
+    public static SessionDistanceTracking.Segment bounds(TrainingSession session, int segmentNo, BigDecimal covered) {
+        BigDecimal total = session.getTotalDistanceM();
+        int count = SessionDistanceTracking.segmentCount(session);
         BigDecimal from = segmentNo == 1 ? BigDecimal.ZERO.setScale(2)
-                : total.multiply(BigDecimal.valueOf(segmentNo - 1)).divide(BigDecimal.valueOf(3), 2, RoundingMode.HALF_UP);
-        BigDecimal to = segmentNo == 3 ? total.setScale(2, RoundingMode.HALF_UP)
-                : total.multiply(BigDecimal.valueOf(segmentNo)).divide(BigDecimal.valueOf(3), 2, RoundingMode.HALF_UP);
-        return new SessionDistanceTracking.Segment(segmentNo, from, to, covered.compareTo(to) >= 0);
+                : total.multiply(BigDecimal.valueOf(segmentNo - 1)).divide(BigDecimal.valueOf(count), 2, RoundingMode.HALF_UP);
+        BigDecimal to = segmentNo == count ? total.setScale(2, RoundingMode.HALF_UP)
+                : total.multiply(BigDecimal.valueOf(segmentNo)).divide(BigDecimal.valueOf(count), 2, RoundingMode.HALF_UP);
+        return SessionDistanceTracking.segment(session, segmentNo, from, to, covered.compareTo(to) >= 0);
     }
 
     public static List<SessionDistanceTracking.Segment> segments(TrainingSession session) {
         BigDecimal total = session.getTotalDistanceM();
         if (total == null) return List.of();
         List<SessionDistanceTracking.Segment> result = new ArrayList<>();
-        for (int i = 1; i <= 3; i++) result.add(bounds(total, i, covered(session)));
+        for (int i = 1; i <= SessionDistanceTracking.segmentCount(session); i++) result.add(bounds(session, i, covered(session)));
         return List.copyOf(result);
     }
 
-    public static int segmentNoAt(BigDecimal total, BigDecimal covered) {
-        for (int i = 1; i <= 3; i++) {
-            if (covered.compareTo(bounds(total, i, covered).toM()) < 0) return i;
+    public static int segmentNoAt(TrainingSession session, BigDecimal covered) {
+        int count = SessionDistanceTracking.segmentCount(session);
+        for (int i = 1; i <= count; i++) {
+            if (covered.compareTo(bounds(session, i, covered).toM()) < 0) return i;
         }
-        return 3;
+        return count;
     }
 
     public static BigDecimal advance(BigDecimal total, BigDecimal before, BigDecimal speedKmh, int tickSeconds) {

@@ -55,7 +55,7 @@ public class NutritionPlanServiceImpl implements NutritionPlanService {
     @Transactional(rollbackFor = Exception.class)
     public Integer createNutritionPlan(NutritionPlanCreateRequestDTO request) {
         User currentUser = scope.currentUser();
-        Horse horse = horseRepository.findById(request.getHorseId())
+        Horse horse = horseRepository.findByIdForUpdate(request.getHorseId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ngựa với ID: " + request.getHorseId()));
         // BR_03: ngựa khỏe → HLV phụ trách; ngựa đang khóa huấn luyện (bị thương) → bác sĩ thú y
         scope.checkCanCreate(currentUser, horse);

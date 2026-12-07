@@ -57,7 +57,7 @@ class StallCleaningTaskTest {
     void cleanup() { SecurityContextHolder.clearContext(); }
 
     @Test
-    void completesEmptyStallWithoutHorseOrTrainingCheck() {
+    void completesEmptyStallAfterCheckingGroomTraining() {
         service.completeTask(55);
         assertThat(cleaning.getStatus()).isEqualTo("DONE");
         assertThat(cleaning.getCompletedAt()).isNotNull();
@@ -65,7 +65,8 @@ class StallCleaningTaskTest {
         var ordered = inOrder(em, tasks);
         ordered.verify(em).find(Stall.class, 9, LockModeType.PESSIMISTIC_WRITE);
         ordered.verify(tasks).findByIdForUpdate(55);
-        verifyNoInteractions(horses, schedule, notifications);
+        verify(schedule).assertGroomCanClean(groom.getUserId());
+        verifyNoInteractions(horses, notifications);
     }
 
     @Test

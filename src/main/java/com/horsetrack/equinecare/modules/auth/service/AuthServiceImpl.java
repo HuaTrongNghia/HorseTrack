@@ -223,7 +223,7 @@ public class AuthServiceImpl implements AuthService {
             case "Trainer":
                 TrainerProfile trainerProfile = TrainerProfile.builder()
                 .user(savedUser)
-                .licenseNumber(request.getLicenseNumber() != null ? request.getLicenseNumber() : "N/A")
+                .licenseNumber(StringUtils.hasText(request.getLicenseNumber()) ? request.getLicenseNumber().trim() : "N/A")
                 .experienceYears(0)
                 .build();
                 trainerRepo.save(trainerProfile);
@@ -231,7 +231,7 @@ public class AuthServiceImpl implements AuthService {
             case "Veterinarian":
                 VeterinarianProfile vetProfile = VeterinarianProfile.builder()
                 .user(savedUser)
-                .vetLicenseNo(request.getLicenseNumber() != null ? request.getLicenseNumber() : "N/A")
+                .vetLicenseNo(StringUtils.hasText(request.getLicenseNumber()) ? request.getLicenseNumber().trim() : "N/A")
                 .clinicAffiliation(request.getSpecialization())
                 .build();
                 vetRepo.save(vetProfile);

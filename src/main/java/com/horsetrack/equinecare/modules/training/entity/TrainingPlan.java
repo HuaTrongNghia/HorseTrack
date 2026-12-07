@@ -35,7 +35,7 @@ public class TrainingPlan {
     @Column(name = "start_date", nullable = false)
     private LocalDate startDate;
 
-    @Column(name = "end_date", nullable = false)
+    @Column(name = "end_date")
     private LocalDate endDate;
 
     @Column(name = "goal", columnDefinition = "NVARCHAR(500)")

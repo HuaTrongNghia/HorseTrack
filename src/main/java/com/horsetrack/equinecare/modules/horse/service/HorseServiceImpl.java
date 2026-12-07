@@ -147,6 +147,22 @@ public class HorseServiceImpl implements HorseService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ngựa với ID: " + horseId));
     }
 
+    private List<HorseResponseDTO.Caregiver> assignedGrooms(Horse horse) {
+        if (horse.getStall() == null || !StringUtils.hasText(horse.getStall().getBarnZone())) {
+            return List.of();
+        }
+        return entityManager.createQuery("""
+                SELECT gp FROM GroomProfile gp JOIN FETCH gp.user u
+                WHERE u.roleName = 'Groom' AND u.isActive = true AND u.emailVerifiedAt IS NOT NULL
+                  AND LOWER(TRIM(gp.assignedBarnZone)) = LOWER(TRIM(:zone))
+                ORDER BY u.fullName, u.userId
+                """, com.horsetrack.equinecare.modules.auth.entity.GroomProfile.class)
+                .setParameter("zone", horse.getStall().getBarnZone()).getResultList().stream()
+                .map(gp -> HorseResponseDTO.Caregiver.builder()
+                        .userId(gp.getUserId()).fullName(gp.getUser().getFullName()).build())
+                .toList();
+    }
+
     private HorseResponseDTO mapToResponseDTO(Horse horse) {
         HorseRegistration latest = registrationRepository.findFirstByHorse_HorseIdOrderByRegistrationIdDesc(horse.getHorseId()).orElse(null);
         if (latest != null && latest.getRegistrationCode() == null) {
@@ -184,6 +200,7 @@ public class HorseServiceImpl implements HorseService {
                 .allowResubmit(rejected ? latest.getAllowResubmit() : null)
                 .assignedTrainerId(horse.getAssignedTrainer() != null ? horse.getAssignedTrainer().getUserId() : null)
                 .assignedTrainerName(horse.getAssignedTrainer() != null ? horse.getAssignedTrainer().getFullName() : null)
+                .assignedGrooms(assignedGrooms(horse))
                 .openPlanName(openPlanName(horse))
                 .canChangeTrainer(horse.getStall() != null && openPlanName(horse) == null)
                 .canDelete(false)

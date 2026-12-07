@@ -19,6 +19,7 @@ public class StallServiceImpl implements StallService {
     private final com.horsetrack.equinecare.modules.auth.repository.GroomProfileRepository groomProfileRepository;
     private final com.horsetrack.equinecare.modules.audit.service.AuditTrail auditTrail;
     private final com.horsetrack.equinecare.modules.care.repository.CareTaskRepository careTasks;
+    private final com.horsetrack.equinecare.modules.care.service.HorseScheduleGuard scheduleGuard;
 
     @Override
     @Transactional
@@ -85,6 +86,9 @@ public class StallServiceImpl implements StallService {
         String before = stall.getCleanStatus();
         if (status.equals(before)) {
             return toDto(stall);
+        }
+        if ("CLEAN".equals(status) && "Groom".equals(user.getRoleName())) {
+            scheduleGuard.assertGroomCanClean(user.getUserId());
         }
         stall.setCleanStatus(status);
         stall.setUpdatedAt(java.time.LocalDateTime.now());
