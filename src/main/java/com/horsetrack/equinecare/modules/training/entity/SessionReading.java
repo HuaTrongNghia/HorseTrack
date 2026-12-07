@@ -61,6 +61,7 @@ public class SessionReading {
     @Column(name = "threshold_exceeded")
     private Boolean thresholdExceeded;
 
-    @Column(name = "simulated")
-    private Boolean simulated;
+    @Column(name = "simulated", nullable = false)
+    @Builder.Default
+    private Boolean simulated = false;
 }

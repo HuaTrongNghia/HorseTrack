@@ -124,6 +124,26 @@ class HeartRateSimulationTest {
     }
 
     @Test
+    void unsafeReadingAfterRecoveryInvalidatesRecoveredStateAndBlocksResume() {
+        service.addReading(session, reading(175, "30"), r -> {});
+        service.addRecovery(session, recovery(150));
+        assertThat(session.getRecoveryState()).isEqualTo(SimulationRules.RECOVERED);
+
+        service.addRecovery(session, recovery(175));
+
+        assertThat(session.getRecoveryState()).isEqualTo(SimulationRules.RECOVERING);
+        assertThat(session.getRecoveryDurationSeconds()).isNull();
+        assertThatThrownBy(() -> service.resumeTraining(session)).isInstanceOf(IllegalArgumentException.class);
+        service.addRecovery(session, recovery(150));
+        assertThatCode(() -> service.resumeTraining(session)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void manualReadingsDefaultToFalseForFilteredSegmentUniqueness() {
+        assertThat(SessionReading.builder().readingPhase(SessionReading.PHASE_SESSION).build().getSimulated()).isFalse();
+    }
+
+    @Test
     void recoveryRangeIncludesFiveBelowTheLowerThreshold() {
         service.addReading(session, reading(175, "30"), r -> {});
         service.addRecovery(session, recovery(54));

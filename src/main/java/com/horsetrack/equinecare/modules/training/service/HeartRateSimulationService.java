@@ -146,7 +146,11 @@ public class HeartRateSimulationService {
                 .minHeartRate(range.min()).maxHeartRate(range.max())
                 .alertReasonCodes(safe ? "" : range.alertReason(request.getHeartRate()))
                 .thresholdExceeded(!safe).simulated(true).build());
-        if (safe && SimulationRules.RECOVERING.equals(session.getRecoveryState())) {
+        if (!safe && SimulationRules.RECOVERED.equals(session.getRecoveryState())) {
+            session.setRecoveryState(SimulationRules.RECOVERING);
+            session.setRecoveryStartedAt(now);
+            session.setRecoveryDurationSeconds(null);
+        } else if (safe && SimulationRules.RECOVERING.equals(session.getRecoveryState())) {
             long seconds = session.getRecoveryStartedAt() == null ? 1 : Duration.between(session.getRecoveryStartedAt(), now).getSeconds();
             session.setRecoveryState(SimulationRules.RECOVERED);
             session.setRecoveryDurationSeconds((int) Math.max(1, seconds));
