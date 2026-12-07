@@ -32,6 +32,8 @@ import static com.horsetrack.equinecare.modules.inventory.service.StockLedgerSer
 @RequiredArgsConstructor
 public class PurchaseOrderServiceImpl implements PurchaseOrderService {
 
+    private static final java.time.ZoneId VN_ZONE = java.time.ZoneId.of("Asia/Ho_Chi_Minh");
+
     // Đơn còn đang chờ hàng (chưa nhận đủ, chưa hủy)
     private static final Set<String> OPEN_STATUSES = Set.of("ORDERED", "IN_TRANSIT", "DELAYED", "PARTIALLY_RECEIVED");
     // Yêu cầu vật tư còn có thể gắn với đơn mua
@@ -112,14 +114,15 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
             throw new IllegalArgumentException("Chỉ gửi protocolId khi purpose = PROTOCOL.");
         }
 
+        LocalDateTime orderedAt = LocalDateTime.now(VN_ZONE);
         PurchaseOrder order = PurchaseOrder.builder()
                 .supplier(supplier)
                 .purpose(purpose)
                 .status("ORDERED")
-                .expectedDeliveryDate(request.getExpectedDeliveryDate())
+                .expectedDeliveryDate(orderedAt.toLocalDate().plusDays(3))
                 // Đơn cho phác đồ: mặc định ngày cần hàng là ngày bác sĩ cần thuốc
                 .requiredBy(request.getRequiredBy() != null ? request.getRequiredBy() : (protocol != null ? protocol.getRequiredBy() : null))
-                .orderedAt(LocalDateTime.now())
+                .orderedAt(orderedAt)
                 .createdBy(stockLedger.currentUser())
                 .note(trimToNull(request.getNote()))
                 .requisitionId(requisition != null ? requisition.getRequisitionId() : null)
@@ -169,7 +172,7 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public PurchaseOrderDTO markInTransit(Integer orderId) {
-        PurchaseOrder order = findOrder(orderId);
+        PurchaseOrder order = findOrderForUpdate(orderId);
         if (!"ORDERED".equals(order.getStatus()) && !"DELAYED".equals(order.getStatus())) {
             throw new IllegalArgumentException("Chỉ đơn ORDERED hoặc DELAYED mới chuyển sang IN_TRANSIT (hiện tại: " + order.getStatus() + ").");
         }
@@ -180,7 +183,7 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public PurchaseOrderDTO updateEta(Integer orderId, PurchaseOrderEtaRequestDTO request) {
-        PurchaseOrder order = findOrder(orderId);
+        PurchaseOrder order = findOrderForUpdate(orderId);
         if (!OPEN_STATUSES.contains(order.getStatus())) {
             throw new IllegalArgumentException("Không thể đổi ngày về của đơn đang ở trạng thái " + order.getStatus() + ".");
         }
@@ -230,7 +233,7 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public PurchaseOrderDTO cancelOrder(Integer orderId, ReasonRequestDTO request) {
-        PurchaseOrder order = findOrder(orderId);
+        PurchaseOrder order = findOrderForUpdate(orderId);
         if (!OPEN_STATUSES.contains(order.getStatus())) {
             throw new IllegalArgumentException("Không thể hủy đơn đang ở trạng thái " + order.getStatus() + ".");
         }
@@ -259,11 +262,12 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public PurchaseOrderDTO receiveOrder(Integer orderId, PurchaseOrderReceiveRequestDTO request) {
-        PurchaseOrder order = findOrder(orderId);
+        PurchaseOrder order = findOrderForUpdate(orderId);
         if (!OPEN_STATUSES.contains(order.getStatus())) {
             throw new IllegalArgumentException("Không thể nhận hàng cho đơn đang ở trạng thái " + order.getStatus() + ".");
         }
 
+        LocalDateTime receivedAt = LocalDateTime.now(VN_ZONE);
         Map<Integer, PurchaseOrderLine> linesById = new HashMap<>();
         order.getLines().forEach(l -> linesById.put(l.getPoLineId(), l));
         String note = trimToNull(request.getNote());
@@ -295,10 +299,15 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
             line.setExpiryDate(r.getExpiryDate());
         }
 
+        LocalDate actualDate = receivedAt.toLocalDate();
+        if (!actualDate.equals(order.getExpectedDeliveryDate())) {
+            order.setPreviousEta(order.getExpectedDeliveryDate());
+        }
+        order.setExpectedDeliveryDate(actualDate);
         boolean fullyReceived = order.getLines().stream().allMatch(l -> l.getRemainingQuantity() <= 0);
         if (fullyReceived) {
             order.setStatus("RECEIVED");
-            order.setReceivedAt(LocalDateTime.now());
+            order.setReceivedAt(receivedAt);
         } else {
             order.setStatus("PARTIALLY_RECEIVED");
         }
@@ -322,6 +331,11 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
     // ==========================================
     // HÀM HỖ TRỢ
     // ==========================================
+
+    private PurchaseOrder findOrderForUpdate(Integer orderId) {
+        return orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn mua hàng với ID: " + orderId));
+    }
 
     private PurchaseOrder findOrder(Integer orderId) {
         return orderRepository.findById(orderId)

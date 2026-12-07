@@ -39,6 +39,9 @@ public class TrainingSessionDTO implements SimulationFields {
     private String vetCaseCode;
     /** Quản lý CLB hiện nút "Đóng cưỡng chế" (chưa kết thúc và không chờ bác sĩ) */
     private Boolean canForceClose;
+    private Boolean canGroomStop;
+    private String stoppedBy;
+    private String stopCaseCode;
     private Boolean simulated;
     private Integer consecutiveExceedCount;
     private java.math.BigDecimal distanceCoveredM;

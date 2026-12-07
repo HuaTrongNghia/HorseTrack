@@ -3,7 +3,6 @@ package com.horsetrack.equinecare.modules.inventory.dto;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
-import jakarta.validation.constraints.FutureOrPresent;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
@@ -39,8 +38,7 @@ public class PurchaseOrderCreateRequestDTO {
     // Bắt buộc khi purpose = PROTOCOL
     private Integer protocolId;
 
-    @NotNull(message = "Ngày dự kiến hàng về (expectedDeliveryDate) là bắt buộc")
-    @FutureOrPresent(message = "Ngày dự kiến hàng về không được ở trong quá khứ")
+    // Legacy input accepted; the server calculates ordered date + 3 calendar days.
     private LocalDate expectedDeliveryDate;
 
     // Ngày cần có hàng (tùy chọn). ETA trễ hơn ngày này thì đơn bị đánh dấu DELAYED.

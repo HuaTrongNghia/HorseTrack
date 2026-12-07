@@ -34,6 +34,12 @@ public class TrainingSession {
     @Column(name = "status", nullable = false, length = 30)
     private String status;
 
+    @Column(name = "stopped_by", length = 10)
+    private String stoppedBy;
+
+    @Column(name = "stop_case_code", length = 40)
+    private String stopCaseCode;
+
     @Column(name = "notes", columnDefinition = "NVARCHAR(MAX)")
     private String notes;
 

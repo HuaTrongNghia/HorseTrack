@@ -38,6 +38,9 @@ public class TrainerScheduleDTO implements SimulationFields {
     private java.util.List<SessionReadingDTO> readings;
     private java.util.List<SessionReadingDTO> recovery;
     private String vetCaseCode;
+    private Boolean canGroomStop;
+    private String stoppedBy;
+    private String stopCaseCode;
     private Boolean simulated;
     private Integer consecutiveExceedCount;
     private java.math.BigDecimal distanceCoveredM;

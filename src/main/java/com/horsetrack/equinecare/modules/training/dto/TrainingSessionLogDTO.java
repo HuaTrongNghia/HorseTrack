@@ -21,6 +21,9 @@ public class TrainingSessionLogDTO implements SimulationFields {
     private String evaluatedAt;
     private String planName;
     private Boolean late;
+    private Boolean canGroomStop;
+    private String stoppedBy;
+    private String stopCaseCode;
     private Boolean simulated;
     private Integer consecutiveExceedCount;
     private java.math.BigDecimal distanceCoveredM;

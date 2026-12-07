@@ -25,6 +25,10 @@ public interface VetCaseRepository extends JpaRepository<VetCase, Integer> {
     // Ca khám còn mở của ngựa theo nguồn (ví dụ SESSION_STOP: dừng buổi tập vì vượt ngưỡng)
     Optional<VetCase> findFirstByHorse_HorseIdAndSourceAndStatusNotInOrderByCaseIdDesc(Integer horseId, String source, Collection<String> statuses);
 
-    @Query("SELECT c FROM VetCase c WHERE c.source = 'SESSION_STOP' AND c.trainingDayId IN :ids ORDER BY c.caseId DESC")
+    @Query("SELECT c FROM VetCase c WHERE c.horse.horseId = :horseId AND c.status NOT IN ('CLOSED','CANCELLED') "
+            + "AND (c.source = 'SESSION_STOP' OR EXISTS (SELECT s.sessionId FROM TrainingSession s WHERE s.sessionId = c.trainingDayId AND s.stoppedBy = 'GROOM')) ORDER BY c.caseId DESC")
+    List<VetCase> findOpenSessionStops(@Param("horseId") Integer horseId);
+
+    @Query("SELECT c FROM VetCase c WHERE (c.source = 'SESSION_STOP' OR EXISTS (SELECT s.sessionId FROM TrainingSession s WHERE s.sessionId = c.trainingDayId AND s.stoppedBy = 'GROOM')) AND c.trainingDayId IN :ids ORDER BY c.caseId DESC")
     List<VetCase> findSessionStops(@Param("ids") Collection<Integer> ids);
 }

@@ -184,6 +184,7 @@ public class SessionMonitorService {
             throw new AccessDeniedException("Chỉ HLV phụ trách ngựa mới được cho buổi tập tiếp tục");
         }
         horseAccessGuard.checkAssigned(horse);
+        SessionStopState.assertTrainerCanDecide(session);
         if (!TrainingPlanActivator.SESSION_PAUSED_PENDING_TRAINER.equalsIgnoreCase(session.getStatus())) {
             throw new IllegalArgumentException("Chỉ cho tập tiếp buổi tập đang tạm dừng chờ HLV (hiện tại: " + session.getStatus() + ").");
         }
@@ -268,6 +269,7 @@ public class SessionMonitorService {
             throw new AccessDeniedException("Chỉ HLV phụ trách ngựa mới được xác nhận cảnh báo");
         }
         horseAccessGuard.checkAssigned(session.getTrainingPlan() != null ? session.getTrainingPlan().getHorse() : null);
+        SessionStopState.assertTrainerCanDecide(session);
         simulation.acknowledge(session, user);
         return toDto(session);
     }
@@ -295,6 +297,7 @@ public class SessionMonitorService {
                 .pausedReason(s.getPausedReason())
                 .readings(readingView.phase(list, SessionReading.PHASE_SESSION))
                 .recovery(readingView.phase(list, SessionReading.PHASE_RECOVERY))
+                .canGroomStop(false).stoppedBy(s.getStoppedBy()).stopCaseCode(s.getStopCaseCode())
                 .vetCaseCode(sessionVetLink.caseCodes(List.of(s.getSessionId())).get(s.getSessionId()))
                 .build();
         if (SimulationRules.isSimulated(s)) simulationView.load(List.of(s)).fill(dto, s, list);
@@ -396,7 +399,7 @@ public class SessionMonitorService {
         if (horse == null) {
             return;
         }
-        vetCaseRepository.findFirstByHorse_HorseIdAndSourceAndStatusNotInOrderByCaseIdDesc(horse.getHorseId(), "SESSION_STOP", List.of("CLOSED", "CANCELLED"))
+        vetCaseRepository.findOpenSessionStops(horse.getHorseId()).stream().findFirst()
                 .ifPresent(c -> {
                     throw new IllegalArgumentException("Ngựa " + horse.getHorseName() + " đang chờ bác sĩ khám (ca "
                             + (c.getCaseCode() != null ? c.getCaseCode() : "#" + c.getCaseId()) + ") sau buổi tập bị dừng, chưa thể bắt đầu buổi tập mới.");

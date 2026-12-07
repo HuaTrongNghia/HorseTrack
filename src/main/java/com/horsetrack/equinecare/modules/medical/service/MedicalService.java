@@ -183,11 +183,7 @@ public class MedicalService {
         }
         String description = dto.getDescription().trim();
         if (overdueSession != null) {
-            var alert = simulationView.latestOpenAlert(overdueSession).orElse(null);
-            description = description + " | " + OVERDUE_LABEL + " (buổi tập #" + overdueSession.getSessionId()
-                    + (alert == null ? "" : ", nhịp tim " + alert.getHeartRateBpm() + " bpm, tốc độ "
-                    + alert.getSpeedKmh().stripTrailingZeros().toPlainString() + " km/h lúc vượt ngưỡng, ngưỡng "
-                    + alert.getMinHeartRate() + "–" + alert.getMaxHeartRate() + " bpm") + ")";
+            description = simulationView.overdueDescription(overdueSession, description);
         }
 
         VetCase vetCase = VetCase.builder()

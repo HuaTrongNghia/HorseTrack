@@ -228,6 +228,7 @@ public class TrainingExecutionServiceImpl implements TrainingExecutionService {
             throw new AccessDeniedException("Chỉ HLV phụ trách ngựa mới được dừng buổi tập");
         }
         horseAccessGuard.checkAssigned(horse);
+        com.horsetrack.equinecare.modules.training.service.SessionStopState.assertTrainerCanDecide(session);
         if (!TrainingPlanActivator.SESSION_PAUSED_PENDING_TRAINER.equalsIgnoreCase(session.getStatus())) {
             throw new IllegalArgumentException("Chỉ dừng được buổi tập đang tạm dừng chờ HLV quyết định (hiện tại: " + session.getStatus() + ").");
         }
@@ -264,6 +265,8 @@ public class TrainingExecutionServiceImpl implements TrainingExecutionService {
             vetCaseAlert.newCase(vetCase);
             session.setNotes(session.getNotes() + " | Ca khám " + caseCode);
         }
+        session.setStoppedBy("TRAINER");
+        session.setStopCaseCode(caseCode);
         trainingSessionRepository.save(session);
         // Giáo án không tạm dừng: bác sĩ khóa huấn luyện thì TrainingLockHandler hủy buổi còn lại và tạm dừng giáo án;
         // trong lúc chờ khám, Groom không bắt đầu được buổi tập mới của ngựa (SessionMonitorService.start)

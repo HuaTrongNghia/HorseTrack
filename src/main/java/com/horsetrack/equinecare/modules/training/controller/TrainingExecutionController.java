@@ -26,6 +26,17 @@ public class TrainingExecutionController {
     private final com.horsetrack.equinecare.modules.training.service.SessionMonitorService sessionMonitorService;
     private final com.horsetrack.equinecare.modules.training.service.TrainingAdminService trainingAdminService;
 
+    private final com.horsetrack.equinecare.modules.training.service.GroomSessionStopService groomSessionStopService;
+
+    @PutMapping("/{sessionId}/groom-stop")
+    @PreAuthorize("hasAuthority('Groom')")
+    @Operation(summary = "Mã phu dừng phiên khi HLV chưa phản hồi quá hạn")
+    public ResponseEntity<ApiResponse<com.horsetrack.equinecare.modules.training.dto.SessionStopResultDTO>> groomStop(
+            @PathVariable Integer sessionId,
+            @Valid @RequestBody com.horsetrack.equinecare.modules.training.dto.GroomSessionStopRequestDTO request) {
+        return ResponseEntity.ok(ApiResponse.ok("Đã dừng phiên và gửi bác sĩ", groomSessionStopService.stop(sessionId, request)));
+    }
+
     @PutMapping("/{sessionId}/force-close")
     @PreAuthorize("hasAuthority('Club Manager')")
     @io.swagger.v3.oas.annotations.Operation(summary = "Đóng cưỡng chế buổi tập (Quản lý CLB)",

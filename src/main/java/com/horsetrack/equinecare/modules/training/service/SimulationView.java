@@ -42,6 +42,9 @@ public class SimulationView {
         }
 
         public void fill(SimulationFields dto, TrainingSession session, List<SessionReading> readings) {
+            dto.setStoppedBy(session.getStoppedBy());
+            dto.setStopCaseCode(session.getStopCaseCode());
+            dto.setCanGroomStop(false);
             if (!SimulationRules.isSimulated(session)) return;
             List<TrainingAlert> sessionAlerts = alerts.getOrDefault(session.getSessionId(), List.of());
             List<TrainingPlanAdjustment> sessionAdjustments = adjustments.getOrDefault(session.getSessionId(), List.of());
@@ -49,7 +52,10 @@ public class SimulationView {
             dto.setConsecutiveExceedCount(session.getConsecutiveExceedCount() == null ? 0 : session.getConsecutiveExceedCount());
             dto.setDistanceCoveredM(SimulationRules.covered(session));
             dto.setTrainerDeadline(trainerDeadline(session));
-            dto.setTrainerOverdue(isTrainerOverdue(session, sessionAlerts));
+            boolean overdue = isTrainerOverdue(session, sessionAlerts);
+            dto.setTrainerOverdue(overdue);
+            var horse = session.getTrainingPlan() == null ? null : session.getTrainingPlan().getHorse();
+            dto.setCanGroomStop(overdue && horse != null && !Boolean.TRUE.equals(horse.getIsLocked()));
             dto.setRecoveryState(session.getRecoveryState());
             dto.setRecoveryDurationSeconds(session.getRecoveryDurationSeconds());
             dto.setAlerts(sessionAlerts.stream().map(SimulationView::toDto).toList());
@@ -83,7 +89,7 @@ public class SimulationView {
     public boolean isTrainerOverdue(TrainingSession session, List<TrainingAlert> alerts) {
         LocalDateTime deadline = trainerDeadline(session);
         return deadline != null && LocalDateTime.now().isAfter(deadline)
-                && alerts.stream().anyMatch(a -> !TrainingAlert.RESOLVED.equals(a.getStatus()));
+                && alerts.stream().anyMatch(a -> TrainingAlert.UNSEEN.equals(a.getStatus()));
     }
 
     public boolean isTrainerOverdue(TrainingSession session) {
@@ -94,6 +100,18 @@ public class SimulationView {
     public java.util.Optional<TrainingAlert> latestOpenAlert(TrainingSession session) {
         List<TrainingAlert> alerts = alertRepository.findBySession_SessionIdOrderByAlertIdAsc(session.getSessionId());
         return alerts.reversed().stream().filter(a -> !TrainingAlert.RESOLVED.equals(a.getStatus())).findFirst();
+    }
+
+    public String overdueDescription(TrainingSession session, String description) {
+        var alert = latestOpenAlert(session).orElse(null);
+        return description + " | HLV chưa phản hồi, gửi cho bác sĩ thú y (buổi tập #" + session.getSessionId()
+                + (alert == null ? "" : ", nhịp tim " + alert.getHeartRateBpm() + " bpm, tốc độ "
+                + alert.getSpeedKmh().stripTrailingZeros().toPlainString() + " km/h lúc vượt ngưỡng, ngưỡng "
+                + alert.getMinHeartRate() + "–" + alert.getMaxHeartRate() + " bpm") + ")";
+    }
+
+    public int responseMinutes() {
+        return trainerResponseMinutes;
     }
 
     private static TrainingAlertDTO toDto(TrainingAlert a) {

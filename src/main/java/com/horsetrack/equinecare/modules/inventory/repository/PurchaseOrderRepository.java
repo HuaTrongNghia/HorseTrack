@@ -10,6 +10,10 @@ import java.util.List;
 @Repository
 public interface PurchaseOrderRepository extends JpaRepository<PurchaseOrder, Integer> {
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT o FROM PurchaseOrder o WHERE o.orderId = :id")
+    java.util.Optional<PurchaseOrder> findByIdForUpdate(@Param("id") Integer id);
+
     /**
      * Số lượng vật tư sắp về kịp trước ngày targetDate:
      * tổng phần chưa nhận (đặt - đã nhận) của các đơn còn đang chờ hàng.

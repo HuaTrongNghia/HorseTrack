@@ -6,6 +6,9 @@ import java.util.List;
 
 /** Các trường mô phỏng nhịp tim dùng chung cho chi tiết giáo án, lịch tập của Groom và kết quả tập của chủ ngựa */
 public interface SimulationFields {
+    void setCanGroomStop(Boolean canGroomStop);
+    void setStoppedBy(String stoppedBy);
+    void setStopCaseCode(String stopCaseCode);
     void setSimulated(Boolean simulated);
     void setConsecutiveExceedCount(Integer consecutiveExceedCount);
     void setDistanceCoveredM(BigDecimal distanceCoveredM);
