@@ -25,6 +25,9 @@ public interface HorseRepository extends JpaRepository<Horse, Integer> {
     @org.springframework.data.jpa.repository.Query("SELECT COUNT(h) FROM Horse h WHERE h.deletedAt IS NULL")
     long count();
 
+    @org.springframework.data.jpa.repository.Query("SELECT h FROM Horse h WHERE h.deletedAt IS NULL AND h.isLocked = true AND h.medicalRecoveredAt IS NOT NULL ORDER BY h.horseId")
+    List<Horse> findByIsLockedTrueAndMedicalRecoveredAtIsNotNull();
+
     // QA H3: khóa dòng tới hết transaction để các yêu cầu đồng thời trên cùng ngựa chạy lần lượt
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @org.springframework.data.jpa.repository.Query("SELECT e FROM Horse e WHERE e.horseId = :id AND e.deletedAt IS NULL")

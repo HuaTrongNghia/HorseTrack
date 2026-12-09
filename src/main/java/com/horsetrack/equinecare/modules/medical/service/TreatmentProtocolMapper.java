@@ -45,9 +45,11 @@ public class TreatmentProtocolMapper {
                 .replacedByProtocolCode(replacedBy != null ? replacedBy.getProtocolCode() : null)
                 .diagnosis(p.getDiagnosis())
                 .state(p.getState())
+                .paymentGate(phaseBilling.paymentGate(p, java.time.LocalDate.now()))
+                .medicalFrozen("MEDICAL_FREEZE".equals(phaseBilling.paymentGate(p, java.time.LocalDate.now())))
                 .requiredBy(p.getRequiredBy())
                 .isDelayed(p.getIsDelayed())
-                .trainingLocked(p.getTrainingLocked())
+                .trainingLocked(Boolean.TRUE.equals(p.getHorse().getIsLocked()))
                 .waitEta(p.getWaitEta())
                 .waitNote(p.getWaitNote())
                 .note(p.getNote())
@@ -116,6 +118,8 @@ public class TreatmentProtocolMapper {
                     .collect(Collectors.toList()));
 
             dto.setProgressNotes(noteRepository.findByProtocol_ProtocolIdOrderByWrittenAtAsc(p.getProtocolId()).stream()
+                    .filter(n -> n.getContent() == null || (!n.getContent().startsWith("PHASE_INVOICE_AVAILABLE:")
+                            && !n.getContent().startsWith("SUPPLEMENT_HOLD:")))
                     .map(n -> TreatmentProtocolDTO.Note.builder()
                             .noteId(n.getNoteId())
                             .writtenByName(n.getWrittenBy().getFullName())
@@ -156,6 +160,11 @@ public class TreatmentProtocolMapper {
                 earlierDone = false;
                 continue;
             }
+            if (!earlierDone) {
+                out.add(row.status("PENDING").build());
+                continue;
+            }
+            boolean dispensed = phaseBilling.dispensedPhases(p).contains(no);
             boolean started = (i == 0 && inTreatment) || phaseBilling.isPhaseStarted(p.getProtocolId(), no);
             if (earlierDone && running && started) {
                 String blocked = null;
@@ -166,7 +175,9 @@ public class TreatmentProtocolMapper {
                 }
                 out.add(row.status("IN_PROGRESS").canFinish(blocked == null).finishBlockedReason(blocked).build());
             } else if (phaseBilling.isPhaseSettled(p, no)) {
-                out.add(row.status("READY_TO_START").canStart(earlierDone && running && i > 0).build());
+                out.add(row.status(dispensed ? "READY_TO_START" : "WAITING_DISPENSING")
+                        .canStart(dispensed && earlierDone && java.util.Set.of("STOCK_AVAILABLE", "VET_CONFIRMED",
+                                "READY_FOR_DISPENSING", "IN_TREATMENT", "ON_HOLD_PAYMENT").contains(p.getState())).build());
             } else {
                 out.add(row.status("WAITING_PAYMENT").build());
             }

@@ -29,7 +29,8 @@ class MedicalHorseLockTest {
     private final TrainingLockHandler handler = mock(TrainingLockHandler.class);
     private final AuditTrail audit = mock(AuditTrail.class);
     private final HorseConditionNotifier notifier = mock(HorseConditionNotifier.class);
-    private final MedicalService service = new MedicalService(horses, null, null, null, null, null,
+    private final MedicalRecoveryService recovery = mock(MedicalRecoveryService.class);
+    private final MedicalService service = new MedicalService(horses, recovery, null, null, null, null, null,
             handler, audit, null, null, notifier, null, null, null, null);
 
     @BeforeEach
@@ -60,16 +61,12 @@ class MedicalHorseLockTest {
     }
 
     @Test
-    void directVetUnlockSerializesWithRaceHorseChangesBeforeEligibilityChanges() throws Exception {
+    void directVetUnlockDelegatesToSharedClearance() throws Exception {
         horse.setIsLocked(true);
 
         service.releaseVetLock(10);
 
-        var order = inOrder(horses, handler);
-        order.verify(horses).findByIdForUpdate(10);
-        order.verify(horses).save(horse);
-        order.verify(handler).onHorseUnlocked(horse);
-        assertEquals("HEALTHY", horse.getHealthStatus());
+        verify(recovery).release(10);
     }
 
     @Test
@@ -78,14 +75,18 @@ class MedicalHorseLockTest {
         var users = mock(UserRepository.class);
         when(records.save(any(MedicalRecord.class))).thenAnswer(call -> call.getArgument(0));
         when(users.findByUsername("vet")).thenReturn(Optional.of(User.builder().userId(12).build()));
-        var recordsService = new MedicalRecordServiceImpl(records, null, null, horses, users, null, null,
+        var recordsService = new MedicalRecordServiceImpl(mock(com.horsetrack.equinecare.modules.medical.service.MedicalRecoveryService.class), records, null, null, horses, users, null, null,
                 handler, audit, notifier);
         var request = new MedicalRecordCreateRequestDTO();
         request.setHorseId(10);
         request.setDiagnosis("Injury");
         request.setIsLockoutOrdered(true);
 
+        horse.setMedicalRecoveredAt(java.time.LocalDateTime.now().minusDays(1));
+        horse.setMedicalRecoveryCaseId(3);
         recordsService.createMedicalRecord(request);
+        org.junit.jupiter.api.Assertions.assertNull(horse.getMedicalRecoveredAt());
+        org.junit.jupiter.api.Assertions.assertNull(horse.getMedicalRecoveryCaseId());
 
         var order = inOrder(horses, handler);
         order.verify(horses).findByIdForUpdate(10);
@@ -95,20 +96,15 @@ class MedicalHorseLockTest {
     }
 
     @Test
-    void medicalRecordRecoveryLocksTheHorseBeforeRestoringEligibility() {
+    void medicalRecordRecoveryUsesSharedClearance() {
         horse.setIsLocked(true);
         var records = mock(MedicalRecordRepository.class);
         var record = MedicalRecord.builder().horse(horse).isLockoutOrdered(true).build();
         when(records.findById(5)).thenReturn(Optional.of(record));
-        var recordsService = new MedicalRecordServiceImpl(records, null, null, horses, null, null, null,
+        var recordsService = new MedicalRecordServiceImpl(recovery, records, null, null, horses, null, null, null,
                 handler, audit, notifier);
-
         recordsService.confirmRecovery(5);
-
-        var order = inOrder(horses, handler);
-        order.verify(horses).findByIdForUpdate(10);
-        order.verify(horses).save(horse);
-        order.verify(handler).onHorseUnlocked(horse);
-        assertEquals("HEALTHY", horse.getHealthStatus());
+        verify(recovery).release(10);
+        verify(handler, never()).onHorseUnlocked(any());
     }
 }

@@ -37,7 +37,7 @@ public class ProtocolStockController {
 
     @PutMapping("/{protocolId}/stock-check")
     @Operation(summary = "Kiểm kho cho phác đồ",
-            description = "Đủ hàng thì giữ hàng (STOCK_AVAILABLE). Thiếu thì giữ phần đang có, ghi số thiếu và ngày về (STOCK_SHORTAGE) để bác sĩ quyết định. Gọi lại khi hàng về để kiểm lại.")
+            description = "Kiểm vật tư toàn bộ giai đoạn theo ngày bắt đầu phác đồ. Tồn kho thực và phần chưa nhận của đơn mua được xác minh về kịp thì duyệt STOCK_AVAILABLE và lập hóa đơn giai đoạn hiện tại. Thiếu hoặc về trễ: REQUIRES_VET_REVIEW để bác sĩ sửa đơn thuốc. Hàng chưa nhập vẫn là SHORT, không được cấp phát.")
     public ResponseEntity<ApiResponse<TreatmentProtocolDTO>> checkStock(@PathVariable Integer protocolId,
                                                                         @Valid @RequestBody(required = false) StockCheckRequestDTO request) {
         return ResponseEntity.ok(ApiResponse.ok("Đã kiểm kho cho phác đồ", protocolStockService.checkStock(protocolId, request)));
@@ -58,7 +58,7 @@ public class ProtocolStockController {
     }
 
     @PutMapping("/{protocolId}/dispense")
-    @Operation(summary = "Cấp thuốc", description = "Chỉ sau khi bác sĩ xác nhận. phaseNos chọn giai đoạn cần cấp; bỏ trống thì cấp mọi giai đoạn còn lại.")
+    @Operation(summary = "Cấp thuốc", description = "Sau kho duyệt, chỉ cấp giai đoạn đủ điều kiện theo thứ tự và thanh toán (ca cấp cứu bỏ qua thanh toán). Bắt buộc giữ đủ hàng thực nhận. Gửi phaseNos của giai đoạn hiện tại; bỏ trống khi đang điều trị là cấp thuốc bổ sung như luồng cũ.")
     public ResponseEntity<ApiResponse<TreatmentProtocolDTO>> dispense(@PathVariable Integer protocolId,
             @RequestBody(required = false) com.horsetrack.equinecare.modules.inventory.dto.DispenseRequestDTO request) {
         java.util.List<Integer> phaseNos = request == null ? null : request.getPhaseNos();

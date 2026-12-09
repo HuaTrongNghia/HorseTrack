@@ -46,6 +46,7 @@ public class HorseServiceImpl implements HorseService {
     public static final int MAX_HORSES_PER_TRAINER = 5;
 
     private final HorseRepository horseRepository;
+    private final com.horsetrack.equinecare.modules.medical.service.MedicalRecoveryService medicalRecoveryService;
     private final UserRepository userRepository;
     private final StallRepository stallRepository;
     private final HorseRegistrationRepository registrationRepository;
@@ -74,8 +75,10 @@ public class HorseServiceImpl implements HorseService {
                             RegistrationAttachmentService attachmentService,
                             com.horsetrack.equinecare.modules.medical.service.HorseConditionNotifier conditionNotifier,
                             com.horsetrack.equinecare.modules.notification.service.EmailService emailService,
-                            HorsePhotoService photoService) {
+                            HorsePhotoService photoService,
+                            com.horsetrack.equinecare.modules.medical.service.MedicalRecoveryService medicalRecoveryService) {
         this.horseRepository = horseRepository;
+        this.medicalRecoveryService = medicalRecoveryService;
         this.userRepository = userRepository;
         this.stallRepository = stallRepository;
         this.registrationRepository = registrationRepository;
@@ -180,6 +183,7 @@ public class HorseServiceImpl implements HorseService {
                 .weightKg(horse.getWeightKg())
                 .healthStatus(horse.getHealthStatus())
                 .isLocked(horse.getIsLocked())
+                .medicalRecoveredAt(horse.getMedicalRecoveredAt())
                 .prizeSharePct(horse.getPrizeSharePct())
                 .ownerId(horse.getOwner().getUserId())
                 .ownerName(horse.getOwner().getFullName())
@@ -733,15 +737,16 @@ public class HorseServiceImpl implements HorseService {
             if (!currentUserHasRole(ROLE_VET)) {
                 throw new AccessDeniedException("Chỉ Bác sĩ thú y mới được thay đổi trạng thái khóa huấn luyện (isLocked)");
             }
-            horse.setIsLocked(request.getIsLocked());
-            horseRepository.save(horse);
             if (Boolean.TRUE.equals(request.getIsLocked())) {
+                horse.setIsLocked(true);
+                horse.setMedicalRecoveredAt(null);
+                horse.setMedicalRecoveryCaseId(null);
+                horseRepository.save(horse);
                 int cancelled = trainingLockHandler.onHorseLocked(horse, "Bác sĩ thú y khóa huấn luyện");
                 auditTrail.record("VET_LOCK", "Horses", "isLocked=false", "isLocked=true | ngựa " + horse.getHorseName()
                         + " (horse_id=" + horse.getHorseId() + ") | hủy " + cancelled + " buổi tập");
             } else {
-                trainingLockHandler.onHorseUnlocked(horse);
-                auditTrail.record("VET_UNLOCK", "Horses", "isLocked=true", "isLocked=false | ngựa " + horse.getHorseName() + " (horse_id=" + horse.getHorseId() + ")");
+                medicalRecoveryService.release(horseId);
             }
         }
         return mapToResponseDTO(horseRepository.save(horse));
@@ -752,6 +757,8 @@ public class HorseServiceImpl implements HorseService {
     public void lockHorseTraining(Integer horseId, String reason) {
         Horse horse = findHorseForUpdate(horseId);
         horse.setIsLocked(true);
+        horse.setMedicalRecoveredAt(null);
+        horse.setMedicalRecoveryCaseId(null);
         horseRepository.save(horse);
     }
 

@@ -49,6 +49,7 @@ public class MedicalManagementService {
             "WAITING_STOCK_CHECK", "STOCK_AVAILABLE", "STOCK_SHORTAGE", "WAITING_RESTOCK", "REQUIRES_VET_REVIEW", "VET_CONFIRMED", "ON_HOLD_PAYMENT");
 
     private final TreatmentProtocolRepository protocolRepository;
+    private final MedicalService medicalService;
     private final ProtocolProgressNoteRepository noteRepository;
     private final HorseRepository horseRepository;
     private final UserRepository userRepository;
@@ -105,7 +106,7 @@ public class MedicalManagementService {
 
     @Transactional
     public TreatmentProtocolDTO getProtocolDetail(Integer protocolId) {
-        TreatmentProtocol protocol = findProtocol(protocolId);
+        TreatmentProtocol protocol = findProtocolForUpdate(protocolId);
         phaseBilling.evaluate(protocol, LocalDate.now());
         return mapper.toDTO(protocol, true);
     }
@@ -117,7 +118,10 @@ public class MedicalManagementService {
     /** Kho đã giữ đủ hàng: bác sĩ xác nhận để kho được cấp thuốc. */
     @Transactional(rollbackFor = Exception.class)
     public TreatmentProtocolDTO confirm(Integer protocolId) {
-        TreatmentProtocol protocol = findProtocol(protocolId);
+        TreatmentProtocol protocol = findProtocolForUpdate(protocolId);
+        if (protocol.getConfirmedAt() != null && Set.of("VET_CONFIRMED", "IN_TREATMENT", "ON_HOLD_PAYMENT").contains(protocol.getState())) {
+            return mapper.toDTO(protocol, true);
+        }
         if (!"STOCK_AVAILABLE".equals(protocol.getState())) {
             throw new IllegalArgumentException("Chỉ xác nhận được khi kho đã giữ đủ hàng (STOCK_AVAILABLE). Hiện tại: "
                     + protocol.getState() + ". Nếu thiếu hàng, hãy chọn chờ hàng hoặc tạo phiên bản mới.");
@@ -134,7 +138,7 @@ public class MedicalManagementService {
     /** Kho báo thiếu hoặc hàng về trễ: bác sĩ chấp nhận chờ hàng, giữ nguyên phác đồ. */
     @Transactional(rollbackFor = Exception.class)
     public TreatmentProtocolDTO waitForRestock(Integer protocolId, ProtocolWaitRequestDTO request) {
-        TreatmentProtocol protocol = findProtocol(protocolId);
+        TreatmentProtocol protocol = findProtocolForUpdate(protocolId);
         if (!"STOCK_SHORTAGE".equals(protocol.getState()) && !"REQUIRES_VET_REVIEW".equals(protocol.getState())) {
             throw new IllegalArgumentException("Chỉ chọn chờ hàng khi kho báo thiếu (STOCK_SHORTAGE) hoặc hàng về trễ (REQUIRES_VET_REVIEW). Hiện tại: "
                     + protocol.getState() + ".");
@@ -151,7 +155,7 @@ public class MedicalManagementService {
     /** Đổi phác đồ (thuốc thiếu, hàng trễ...): bản cũ SUPERSEDED, trả hàng đã giữ, bản mới gửi kho kiểm lại. */
     @Transactional(rollbackFor = Exception.class)
     public TreatmentProtocolDTO createNewVersion(Integer protocolId, ProtocolCreateRequestDTO request) {
-        TreatmentProtocol old = findProtocol(protocolId);
+        TreatmentProtocol old = findProtocolForUpdate(protocolId);
         if (!REVISABLE_STATES.contains(old.getState()) || alreadyDispensed(old)) {
             throw new IllegalArgumentException("Không thể tạo phiên bản mới cho phác đồ đang ở trạng thái " + old.getState() + ".");
         }
@@ -182,7 +186,7 @@ public class MedicalManagementService {
 
     @Transactional(rollbackFor = Exception.class)
     public TreatmentProtocolDTO addProgressNote(Integer protocolId, ProtocolTextRequestDTO request) {
-        TreatmentProtocol protocol = findProtocol(protocolId);
+        TreatmentProtocol protocol = findProtocolForUpdate(protocolId);
         if (!"IN_TREATMENT".equals(protocol.getState())) {
             throw new IllegalArgumentException("Chỉ ghi tiến trình khi phác đồ đang điều trị (IN_TREATMENT). Hiện tại: " + protocol.getState() + ".");
         }
@@ -215,7 +219,7 @@ public class MedicalManagementService {
      */
     @Transactional(rollbackFor = Exception.class)
     public TreatmentProtocolDTO addItemDuringTreatment(Integer protocolId, ProtocolItemAddRequestDTO request) {
-        TreatmentProtocol protocol = findProtocol(protocolId);
+        TreatmentProtocol protocol = findProtocolForUpdate(protocolId);
         if (!"IN_TREATMENT".equals(protocol.getState())) {
             throw new IllegalArgumentException("Chỉ thêm thuốc khi phác đồ đang điều trị (IN_TREATMENT). Hiện tại: " + protocol.getState()
                     + ". Phác đồ chưa cấp thuốc thì tạo phiên bản mới.");
@@ -289,7 +293,7 @@ public class MedicalManagementService {
      */
     @Transactional(rollbackFor = Exception.class)
     public TreatmentProtocolDTO finishPhaseEarly(Integer protocolId, Integer phaseNo, ProtocolPhaseDecisionDTO request) {
-        TreatmentProtocol protocol = findProtocol(protocolId);
+        TreatmentProtocol protocol = findProtocolForUpdate(protocolId);
         if (!"IN_TREATMENT".equals(protocol.getState())
                 && !com.horsetrack.equinecare.modules.finance.service.ProtocolPhaseBilling.ON_HOLD.equals(protocol.getState())) {
             throw new IllegalArgumentException("Chỉ kết thúc sớm giai đoạn khi phác đồ đang điều trị hoặc đang chờ thanh toán. Hiện tại: " + protocol.getState() + ".");
@@ -324,7 +328,9 @@ public class MedicalManagementService {
                 .writtenAt(LocalDateTime.now())
                 .content(content)
                 .build());
-        protocolRepository.save(protocol);
+        protocolRepository.saveAndFlush(protocol);
+        phaseBilling.issuePhaseInvoices(protocol);
+        phaseBilling.evaluate(protocol, today);
         auditTrail.record("FINISH_PHASE_EARLY", "Protocol_Phases", "phase_no=" + phaseNo,
                 "kết thúc sớm giai đoạn " + phaseNo + " (" + phase.getPhaseName() + ") | phác đồ " + protocol.getProtocolCode()
                         + (note.isEmpty() ? "" : " | " + note));
@@ -339,7 +345,7 @@ public class MedicalManagementService {
      */
     @Transactional(rollbackFor = Exception.class)
     public TreatmentProtocolDTO completePhase(Integer protocolId, Integer phaseNo, ProtocolPhaseDecisionDTO request) {
-        TreatmentProtocol protocol = findProtocol(protocolId);
+        TreatmentProtocol protocol = findProtocolForUpdate(protocolId);
         if (!"IN_TREATMENT".equals(protocol.getState())
                 && !com.horsetrack.equinecare.modules.finance.service.ProtocolPhaseBilling.ON_HOLD.equals(protocol.getState())) {
             throw new IllegalArgumentException("Chỉ hoàn thành giai đoạn khi phác đồ đang điều trị hoặc đang chờ thanh toán. Hiện tại: " + protocol.getState() + ".");
@@ -385,6 +391,7 @@ public class MedicalManagementService {
                             + (continueTreatment ? "" : " | ngưng | " + note));
             return mapper.toDTO(protocol, true);
         }
+        phaseBilling.issuePhaseInvoices(protocol);
         if (!phaseBilling.isPhaseSettled(protocol, next.getPhaseNo())
                 && phaseBilling.findPhaseInvoice(protocol.getProtocolId(), next.getPhaseNo())
                 .filter(com.horsetrack.equinecare.modules.finance.service.RefundService::isRefund).isPresent()) {
@@ -392,26 +399,21 @@ public class MedicalManagementService {
                     + ") đã được hoàn tiền. Không thể chuyển sang giai đoạn này.");
         }
         if (phaseBilling.isPhaseSettled(protocol, next.getPhaseNo())) {
-            LocalDate oldStart = next.getStartDate();
-            boolean pulled = oldStart.isAfter(today);
-            if (pulled) {
-                next.setStartDate(today);
-            }
-            if (com.horsetrack.equinecare.modules.finance.service.ProtocolPhaseBilling.ON_HOLD.equals(protocol.getState())) {
+            boolean dispensed = phaseBilling.dispensedPhases(protocol).contains(next.getPhaseNo());
+            if (dispensed && !next.getStartDate().isAfter(today)) {
                 protocol.setState("IN_TREATMENT");
+                writeNote(protocol, "Bắt đầu giai đoạn " + next.getPhaseNo());
+            } else {
+                protocol.setState(dispensed ? "IN_TREATMENT" : "VET_CONFIRMED");
+                writeNote(protocol, "Giai đoạn " + next.getPhaseNo()
+                        + (dispensed ? " sẵn sàng, chờ bắt đầu." : " đã thanh toán, chờ kho cấp thuốc."));
             }
-            String start = pulled
-                    ? "Bắt đầu sớm giai đoạn " + next.getPhaseNo() + " (từ " + oldStart + " chuyển thành " + today + ")"
-                    : "Bắt đầu giai đoạn " + next.getPhaseNo();
-            writeNote(protocol, start);
             protocolRepository.saveAndFlush(protocol);
             phaseBilling.evaluate(protocol, today);
             auditTrail.record("COMPLETE_PHASE", "Protocol_Phases", "phase_no=" + phaseNo,
-                    "hoàn thành giai đoạn " + phaseNo + " | bắt đầu giai đoạn " + next.getPhaseNo() + " | phác đồ " + protocol.getProtocolCode());
+                    "hoàn thành giai đoạn " + phaseNo + " | giai đoạn kế tiếp " + next.getPhaseNo()
+                            + " | phác đồ " + protocol.getProtocolCode());
             return mapper.toDTO(protocol, true);
-        }
-        if (next.getStartDate().isAfter(today)) {
-            phaseBilling.bringPhaseDueForward(protocol, next.getPhaseNo(), today);
         }
         writeNote(protocol, "Chờ chủ ngựa thanh toán giai đoạn " + next.getPhaseNo() + " (" + next.getPhaseName() + ") trước khi bắt đầu.");
         phaseBilling.holdForUnpaidNextPhase(protocol, next);
@@ -420,11 +422,11 @@ public class MedicalManagementService {
         return mapper.toDTO(protocol, true);
     }
 
-    /** Bác sĩ cho giai đoạn sau bắt đầu. Giai đoạn trước phải đã xong và giai đoạn này đã thanh toán. Không yêu cầu kho đã cấp thuốc. */
+    /** Bác sĩ cho giai đoạn sau bắt đầu. Giai đoạn trước phải đã xong và giai đoạn này đã thanh toán. Kho phải đã cấp thuốc của giai đoạn. */
     @Transactional(rollbackFor = Exception.class)
     public TreatmentProtocolDTO startPhaseEarly(Integer protocolId, Integer phaseNo, ProtocolPhaseDecisionDTO request) {
-        TreatmentProtocol protocol = findProtocol(protocolId);
-        if (!Set.of("VET_CONFIRMED", "READY_FOR_DISPENSING", "IN_TREATMENT",
+        TreatmentProtocol protocol = findProtocolForUpdate(protocolId);
+        if (!Set.of("STOCK_AVAILABLE", "VET_CONFIRMED", "READY_FOR_DISPENSING", "IN_TREATMENT",
                 com.horsetrack.equinecare.modules.finance.service.ProtocolPhaseBilling.ON_HOLD).contains(protocol.getState())) {
             throw new IllegalArgumentException("Chỉ bắt đầu giai đoạn khi phác đồ đã được xác nhận. Hiện tại: " + protocol.getState() + ".");
         }
@@ -447,6 +449,9 @@ public class MedicalManagementService {
         }
         if (!phaseBilling.isPhaseSettled(protocol, phaseNo)) {
             throw new IllegalArgumentException("Chủ ngựa chưa thanh toán giai đoạn " + phaseNo + " (" + phase.getPhaseName() + "). Chưa thể bắt đầu giai đoạn này.");
+        }
+        if (!phaseBilling.dispensedPhases(protocol).contains(phaseNo)) {
+            throw new IllegalArgumentException("Kho cần cấp thuốc giai đoạn " + phaseNo + " trước khi bắt đầu điều trị.");
         }
         LocalDate oldStart = phase.getStartDate();
         boolean early = oldStart.isAfter(today);
@@ -475,7 +480,7 @@ public class MedicalManagementService {
 
     @Transactional(rollbackFor = Exception.class)
     public TreatmentProtocolDTO complete(Integer protocolId, ProtocolTextRequestDTO request) {
-        TreatmentProtocol protocol = findProtocol(protocolId);
+        TreatmentProtocol protocol = findProtocolForUpdate(protocolId);
         // Phác đồ đang tạm dừng vì chưa thanh toán (đã cấp thuốc) vẫn được bác sĩ kết thúc
         if (!"IN_TREATMENT".equals(protocol.getState()) && !com.horsetrack.equinecare.modules.finance.service.ProtocolPhaseBilling.ON_HOLD.equals(protocol.getState())) {
             throw new IllegalArgumentException("Chỉ kết thúc được phác đồ đang điều trị (IN_TREATMENT) hoặc đang tạm dừng do chưa thanh toán. Hiện tại: " + protocol.getState() + ".");
@@ -504,7 +509,7 @@ public class MedicalManagementService {
 
     @Transactional(rollbackFor = Exception.class)
     public TreatmentProtocolDTO cancel(Integer protocolId, ProtocolTextRequestDTO request) {
-        TreatmentProtocol protocol = findProtocol(protocolId);
+        TreatmentProtocol protocol = findProtocolForUpdate(protocolId);
         if (!REVISABLE_STATES.contains(protocol.getState()) || alreadyDispensed(protocol)) {
             throw new IllegalArgumentException("Chỉ hủy được phác đồ chưa cấp thuốc. Hiện tại: " + protocol.getState() + ".");
         }
@@ -545,6 +550,14 @@ public class MedicalManagementService {
                     });
         }
 
+        if (!Boolean.TRUE.equals(horse.getIsLocked())) {
+            VetLockRequestDTO lock = new VetLockRequestDTO();
+            lock.setHorseId(horse.getHorseId());
+            lock.setReason("Lập phác đồ điều trị: " + request.getDiagnosis().trim());
+            medicalService.applyVetLock(lock);
+        }
+        horse.setMedicalRecoveredAt(null);
+        horse.setMedicalRecoveryCaseId(null);
         TreatmentProtocol protocol = TreatmentProtocol.builder()
                 .horse(horse)
                 .vet(currentUser())
@@ -640,6 +653,11 @@ public class MedicalManagementService {
                 .filter(Objects::nonNull)
                 .max(LocalDate::compareTo)
                 .orElse(null);
+    }
+
+    private TreatmentProtocol findProtocolForUpdate(Integer protocolId) {
+        return protocolRepository.findByIdForUpdate(protocolId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phác đồ với ID: " + protocolId));
     }
 
     private TreatmentProtocol findProtocol(Integer protocolId) {

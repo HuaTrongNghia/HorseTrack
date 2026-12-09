@@ -34,7 +34,7 @@ class ImmediateTrainerAssignmentTest {
     Horse horse=Horse.builder().horseId(7).horseName("Ánh Dương").owner(User.builder().userId(9).build())
             .stall(Stall.builder().stallId(5).build()).assignedTrainer(prior).build();
     HorseServiceImpl service=new HorseServiceImpl(horses,users,null,mock(HorseRegistrationRepository.class),
-            mock(jakarta.persistence.EntityManager.class),mock(AuditTrail.class),locks,access,plans,notifications,assignments,null,null,null,null,mock(HorsePhotoService.class));
+            mock(jakarta.persistence.EntityManager.class),mock(AuditTrail.class),locks,access,plans,notifications,assignments,null,null,null,null,mock(HorsePhotoService.class), null);
     @BeforeEach void setup() {
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken("manager",null,List.of(new SimpleGrantedAuthority("Club Manager"))));
         when(users.findByUsername("manager")).thenReturn(Optional.of(manager));

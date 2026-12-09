@@ -208,6 +208,7 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
             holdRepository.save(hold);
         }
         flagProtocolIfLate(order);
+        protocolStockService.recheckIncomingOrder(orderId);
         return toDTO(order);
     }
 
@@ -244,6 +245,7 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
         order.setStatus("CANCELLED");
         order.setNote(appendNote(order.getNote(), "Hủy đơn: " + request.getReason().trim()));
         orderRepository.save(order);
+        protocolStockService.recheckIncomingOrder(orderId);
 
         // Yêu cầu vật tư đang chờ đơn này thì trả về SUBMITTED để kho xử lý lại
         if (order.getRequisitionId() != null) {
@@ -262,6 +264,7 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public PurchaseOrderDTO receiveOrder(Integer orderId, PurchaseOrderReceiveRequestDTO request) {
+        protocolStockService.prepareReceipt(orderId);
         PurchaseOrder order = findOrderForUpdate(orderId);
         if (!OPEN_STATUSES.contains(order.getStatus())) {
             throw new IllegalArgumentException("Không thể nhận hàng cho đơn đang ở trạng thái " + order.getStatus() + ".");
@@ -312,9 +315,12 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
             order.setStatus("PARTIALLY_RECEIVED");
         }
         orderRepository.save(order);
+        Set<Integer> affectedProtocols = holdRepository.findByPurchaseOrderIdAndStatus(order.getOrderId(), "SHORT").stream()
+                .map(StockHold::getProtocolId).collect(java.util.stream.Collectors.toCollection(java.util.TreeSet::new));
         if (order.getProtocolId() != null) {
-            protocolStockService.recheckAfterReceipt(order.getProtocolId());
+            affectedProtocols.add(order.getProtocolId());
         }
+        affectedProtocols.forEach(protocolStockService::recheckAfterReceipt);
 
         // Hàng của yêu cầu vật tư đã về đủ: chuyển yêu cầu sang CHECKING_STOCK để kho cấp cho Groom
         if (fullyReceived && order.getRequisitionId() != null) {

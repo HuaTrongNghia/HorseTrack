@@ -23,7 +23,7 @@ class PurchaseOrderDatesTest {
     private final InventoryItemRepository items = mock(InventoryItemRepository.class);
     private final StockLedgerService ledger = mock(StockLedgerService.class);
     private final PurchaseOrderServiceImpl service = new PurchaseOrderServiceImpl(
-            orders, suppliers, items, null, ledger, null, null, mock(EntityManager.class), null);
+            orders, suppliers, items, null, ledger, null, mock(StockHoldRepository.class), mock(EntityManager.class), mock(com.horsetrack.equinecare.modules.inventory.service.ProtocolStockService.class));
     private final InventoryItem item = InventoryItem.builder().itemId(4).itemName("Thuốc").unitPrice(BigDecimal.TEN).build();
     private static final ZoneId VN = ZoneId.of("Asia/Ho_Chi_Minh");
 

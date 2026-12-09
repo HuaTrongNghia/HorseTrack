@@ -114,7 +114,7 @@ public class MedicalManagementController {
 
     @PutMapping("/protocols/{protocolId}/phases/{phaseNo}/start-early")
     @PreAuthorize("hasAuthority('Veterinarian')")
-    @Operation(summary = "Bắt đầu giai đoạn", description = "Bắt đầu giai đoạn kế tiếp khi giai đoạn trước đã hoàn thành và giai đoạn này đã thanh toán (ca cấp cứu hoặc giai đoạn không có hóa đơn thì không chờ tiền). Ngày bắt đầu còn ở tương lai thì kéo về hôm nay. Không yêu cầu kho đã cấp thuốc.")
+    @Operation(summary = "Bắt đầu giai đoạn", description = "Bắt đầu giai đoạn kế tiếp khi giai đoạn trước đã hoàn thành và giai đoạn này đã thanh toán (ca cấp cứu hoặc giai đoạn không có hóa đơn thì không chờ tiền). Ngày bắt đầu còn ở tương lai thì kéo về hôm nay. Kho phải đã cấp thuốc của giai đoạn trước khi bắt đầu điều trị.")
     public ResponseEntity<ApiResponse<TreatmentProtocolDTO>> startPhaseEarly(@PathVariable Integer protocolId,
                                                                              @PathVariable Integer phaseNo,
                                                                              @Valid @RequestBody(required = false) ProtocolPhaseDecisionDTO request) {

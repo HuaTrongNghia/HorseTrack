@@ -4,6 +4,11 @@ import com.horsetrack.equinecare.modules.audit.service.AuditTrail;
 import com.horsetrack.equinecare.modules.finance.entity.Invoice;
 import com.horsetrack.equinecare.modules.finance.entity.InvoiceLineItem;
 import com.horsetrack.equinecare.modules.finance.entity.PaymentTransaction;
+import com.horsetrack.equinecare.modules.finance.event.ProtocolPaymentSettledEvent;
+import com.horsetrack.equinecare.modules.medical.entity.ProtocolProgressNote;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import org.springframework.context.ApplicationEventPublisher;
 import com.horsetrack.equinecare.modules.finance.repository.InvoiceRepository;
 import com.horsetrack.equinecare.modules.inventory.repository.StockHoldRepository;
 import com.horsetrack.equinecare.modules.medical.entity.ProtocolItem;
@@ -30,7 +35,7 @@ import java.util.regex.Pattern;
 
 /**
  * Thanh toán phác đồ điều trị theo từng giai đoạn (BR_16, BR_17 / F3-07, F3-08).
- * - Khi bác sĩ xác nhận phác đồ: mỗi giai đoạn có thuốc được lập một hóa đơn riêng (mã GD-&lt;protocol_id&gt;-&lt;phase_no&gt;),
+ * - Sau khi kho chấp thuận: giai đoạn hiện tại có thuốc được lập một hóa đơn riêng (mã GD-&lt;protocol_id&gt;-&lt;phase_no&gt;),
  *   dòng MEDICATION lấy từ Protocol_Items, hạn thanh toán là ngày bắt đầu giai đoạn.
  * - Sau khi bác sĩ xác nhận và kho đã cấp thuốc: nếu giai đoạn 1 chưa thanh toán, phác đồ ở ON_HOLD_PAYMENT
  *   (chờ thanh toán), chưa sang IN_TREATMENT. Chủ ngựa trả xong thì mới sang điều trị.
@@ -65,19 +70,35 @@ public class ProtocolPhaseBilling {
     private final InvoiceService invoiceService;
     private final RefundService refundService;
     private final AuditTrail auditTrail;
+    private final ApplicationEventPublisher eventPublisher;
+    private final EntityManager entityManager;
 
     // ==========================================
     // LẬP / HỦY HÓA ĐƠN GIAI ĐOẠN
     // ==========================================
 
-    /** Gọi khi bác sĩ xác nhận phác đồ. Trả về số hóa đơn vừa lập. */
+    /** Stock approval or clinical completion opens only the earliest unfinished phase. */
     @Transactional
     public int issuePhaseInvoices(TreatmentProtocol protocol) {
-        LocalDate today = LocalDate.now();
+        if (!List.of("STOCK_AVAILABLE", "VET_CONFIRMED", "READY_FOR_DISPENSING", "IN_TREATMENT", ON_HOLD).contains(protocol.getState())) {
+            return 0;
+        }
+        // Serialize retries with stock approval and clinical completion in the same transaction.
+        entityManager.lock(protocol, LockModeType.PESSIMISTIC_WRITE);
+        Set<Integer> finished = finishedPhaseNos(protocol.getProtocolId());
         int created = 0;
+        int notified = 0;
         StringBuilder rows = new StringBuilder();
         for (ProtocolPhase phase : protocol.getPhases()) {
-            if (findPhaseInvoice(protocol.getProtocolId(), phase.getPhaseNo()).isPresent()) {
+            if (!clinicallyAvailable(protocol, phase, finished) || finished.contains(phase.getPhaseNo())) {
+                continue;
+            }
+            Optional<Invoice> existing = findPhaseInvoice(protocol.getProtocolId(), phase.getPhaseNo());
+            if (existing.isPresent()) {
+                if (existing.get().isOpen() && markInvoiceNotified(protocol, phase)) {
+                    appendInvoiceRow(rows, phase, existing.get());
+                    notified++;
+                }
                 continue;
             }
             List<InvoiceLineItem> lines = new ArrayList<>();
@@ -111,28 +132,51 @@ public class ProtocolPhaseBilling {
                     .finalPayableAmount(total)
                     .paymentStatus(Invoice.UNPAID)
                     .issuedAt(LocalDateTime.now())
-                    // Phải thanh toán trước khi giai đoạn bắt đầu; giai đoạn đã bắt đầu thì hạn là hôm nay
-                    .dueDate(phase.getStartDate().isBefore(today) ? today : phase.getStartDate())
+                    .dueDate(phase.getStartDate())
                     .build();
             lines.forEach(l -> l.setInvoice(invoice));
             invoice.getLines().addAll(lines);
             invoiceRepository.save(invoice);
             created++;
-            rows.append("<li>Giai đoạn ").append(phase.getPhaseNo()).append(" (").append(HtmlUtils.htmlEscape(phase.getPhaseName()))
-                    .append(") - bắt đầu ").append(phase.getStartDate().format(DATE)).append(": <b>").append(invoice.getInvoiceCode())
-                    .append("</b>, ").append(InvoiceGenerator.money(total)).append("</li>");
+            markInvoiceNotified(protocol, phase);
+            appendInvoiceRow(rows, phase, invoice);
+            notified++;
         }
         if (created > 0) {
             invoiceRepository.flush();
             auditTrail.record("ISSUE_PHASE_INVOICE", "Invoices", null,
                     "Phác đồ " + protocol.getProtocolCode() + " (protocol_id=" + protocol.getProtocolId() + "): lập " + created + " hóa đơn giai đoạn");
+        }
+        if (notified > 0) {
             invoiceService.notify(protocol.getHorse().getOwner(), "[HorseTrack] Hóa đơn điều trị cho ngựa " + protocol.getHorse().getHorseName(),
                     "<p>Phác đồ điều trị <b>" + protocol.getProtocolCode() + "</b> của ngựa <b>" + HtmlUtils.htmlEscape(protocol.getHorse().getHorseName())
-                            + "</b> đã được bác sĩ xác nhận. Chi phí thuốc được thu theo từng giai đoạn:</p><ul>" + rows + "</ul>"
-                            + "<p>Giai đoạn đầu thanh toán sau khi bác sĩ xác nhận. Mỗi giai đoạn sau chỉ thanh toán được khi bác sĩ đã "
+                            + "</b> đã được kho chấp thuận. Chi phí thuốc được thu theo từng giai đoạn:</p><ul>" + rows + "</ul>"
+                            + "<p>Giai đoạn đầu thanh toán sau khi kho chấp thuận. Mỗi giai đoạn sau chỉ thanh toán được khi bác sĩ đã "
                             + "<b>hoàn thành giai đoạn liền trước</b>. Giai đoạn tới hạn mà chưa thanh toán sẽ tạm dừng điều trị, trừ trường hợp cấp cứu.</p>");
         }
         return created;
+    }
+
+    private boolean clinicallyAvailable(TreatmentProtocol protocol, ProtocolPhase phase, Set<Integer> finished) {
+        return protocol.getPhases().stream().noneMatch(earlier -> earlier.getPhaseNo() < phase.getPhaseNo()
+                && !finished.contains(earlier.getPhaseNo()));
+    }
+
+    private boolean markInvoiceNotified(TreatmentProtocol protocol, ProtocolPhase phase) {
+        String marker = "PHASE_INVOICE_AVAILABLE:" + phase.getPhaseNo();
+        if (noteRepository.findByProtocol_ProtocolIdOrderByWrittenAtAsc(protocol.getProtocolId()).stream()
+                .anyMatch(note -> marker.equals(note.getContent()))) {
+            return false;
+        }
+        noteRepository.save(ProtocolProgressNote.builder().protocol(protocol).writtenBy(protocol.getVet())
+                .writtenAt(LocalDateTime.now()).content(marker).build());
+        return true;
+    }
+
+    private void appendInvoiceRow(StringBuilder rows, ProtocolPhase phase, Invoice invoice) {
+        rows.append("<li>Giai đoạn ").append(phase.getPhaseNo()).append(" (").append(HtmlUtils.htmlEscape(phase.getPhaseName()))
+                .append(") - bắt đầu ").append(phase.getStartDate().format(DATE)).append(": <b>").append(invoice.getInvoiceCode())
+                .append("</b>, ").append(InvoiceGenerator.money(invoice.getFinalPayableAmount())).append("</li>");
     }
 
     /** Phác đồ bị thay thế / hủy / kết thúc sớm: hủy hóa đơn giai đoạn chưa thanh toán (không có giao dịch). */
@@ -293,16 +337,42 @@ public class ProtocolPhaseBilling {
     }
 
     private boolean phasePaymentDue(TreatmentProtocol protocol, ProtocolPhase phase, LocalDate today, Set<Integer> finished) {
-        int no = phase.getPhaseNo();
-        for (ProtocolPhase earlier : protocol.getPhases()) {
-            if (earlier.getPhaseNo() != null && earlier.getPhaseNo() < no && !finished.contains(earlier.getPhaseNo())) {
-                return false;
-            }
+        return clinicallyAvailable(protocol, phase, finished);
+    }
+
+    /** Actual outstanding protocol debt, including supplements and emergency treatment. */
+    @Transactional(readOnly = true)
+    public boolean hasOutstandingBalance(TreatmentProtocol protocol) {
+        return invoiceRepository.findByInvoiceCodeStartingWithAndPaymentStatusNotOrderByInvoiceIdDesc(
+                String.format("GD-%06d-", protocol.getProtocolId()), Invoice.CANCELLED).stream().anyMatch(Invoice::isOpen);
+    }
+
+    /** Treatment gate; supplements remain debt but do not stop the ongoing phase. */
+    @Transactional(readOnly = true)
+    public String paymentGate(TreatmentProtocol protocol, LocalDate today) {
+        if (isEmergency(protocol)) {
+            return "EMERGENCY";
         }
-        if (no <= 1) {
-            return phase.getStartDate() != null && !phase.getStartDate().isAfter(today);
+        Optional<ProtocolPhase> blocking = blockingPhase(protocol, today);
+        if (blocking.isEmpty()) {
+            return "CLEAR";
         }
-        return true;
+        boolean overdue = phaseInvoices(protocol.getProtocolId(), blocking.get().getPhaseNo(), false).stream()
+                .anyMatch(inv -> inv.isOpen() && inv.getDueDate() != null && today.isAfter(inv.getDueDate()));
+        return overdue ? "MEDICAL_FREEZE" : "WAITING_PAYMENT";
+    }
+
+    @Transactional(readOnly = true)
+    public void assertCanStartPhase(TreatmentProtocol protocol, int phaseNo) {
+        ProtocolPhase phase = protocol.getPhases().stream().filter(p -> p.getPhaseNo() == phaseNo).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Không có giai đoạn " + phaseNo + "."));
+        Set<Integer> finished = finishedPhaseNos(protocol.getProtocolId());
+        if (finished.contains(phaseNo) || !clinicallyAvailable(protocol, phase, finished)) {
+            throw new IllegalArgumentException("Chỉ cấp thuốc cho giai đoạn hiện tại sau khi hoàn thành giai đoạn trước.");
+        }
+        if (!isPhaseSettled(protocol, phaseNo)) {
+            throw new IllegalArgumentException("Chủ ngựa phải thanh toán hóa đơn giai đoạn " + phaseNo + " trước khi cấp thuốc.");
+        }
     }
 
     /** Ca cấp cứu, giai đoạn không có hóa đơn, hoặc hóa đơn đã trả / đã hủy. Hóa đơn hoàn tiền không tính là đã trả. */
@@ -397,11 +467,17 @@ public class ProtocolPhaseBilling {
     /** Gọi khi một hóa đơn được thanh toán (giao dịch VNPay đã xác minh) */
     @Transactional
     public void onInvoicePaid(Invoice invoice) {
+        if (!Invoice.PAID.equals(invoice.getPaymentStatus()) || invoice.getInvoiceCode() == null) {
+            return;
+        }
         Matcher m = CODE.matcher(invoice.getInvoiceCode());
         if (!m.find()) {
             return;
         }
-        protocolRepository.findById(Integer.parseInt(m.group(1))).ifPresent(p -> evaluate(p, LocalDate.now()));
+        protocolRepository.findById(Integer.parseInt(m.group(1))).ifPresent(p -> {
+            evaluate(p, LocalDate.now());
+            eventPublisher.publishEvent(new ProtocolPaymentSettledEvent(p.getProtocolId()));
+        });
     }
 
     private void hold(TreatmentProtocol protocol, ProtocolPhase phase) {

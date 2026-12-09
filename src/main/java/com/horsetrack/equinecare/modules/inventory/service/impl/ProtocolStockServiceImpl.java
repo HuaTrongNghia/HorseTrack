@@ -39,7 +39,7 @@ public class ProtocolStockServiceImpl implements ProtocolStockService {
     private static final List<String> QUEUE_STATES = List.of("WAITING_STOCK_CHECK", "STOCK_AVAILABLE", "STOCK_SHORTAGE", "WAITING_RESTOCK",
             "REQUIRES_VET_REVIEW", "VET_CONFIRMED", "READY_FOR_DISPENSING", "IN_TREATMENT", "ON_HOLD_PAYMENT", "COMPLETED", "SUPERSEDED", "CANCELLED");
     // Bác sĩ đã xác nhận phương án kho, kho được cấp thuốc (READY_FOR_DISPENSING là tên cũ của cùng trạng thái)
-    private static final Set<String> DISPENSABLE_STATES = Set.of("VET_CONFIRMED", "READY_FOR_DISPENSING");
+    private static final Set<String> DISPENSABLE_STATES = Set.of("STOCK_AVAILABLE", "VET_CONFIRMED", "READY_FOR_DISPENSING");
     // Được kiểm kho (lần đầu hoặc kiểm lại khi hàng về)
     private static final Set<String> CHECKABLE_STATES = Set.of("WAITING_STOCK_CHECK", "STOCK_SHORTAGE", "WAITING_RESTOCK", "REQUIRES_VET_REVIEW");
     private static final Set<String> OPEN_PO_STATUSES = Set.of("ORDERED", "IN_TRANSIT", "DELAYED", "PARTIALLY_RECEIVED");
@@ -52,6 +52,7 @@ public class ProtocolStockServiceImpl implements ProtocolStockService {
     private final ProtocolProgressNoteRepository noteRepository;
     private final com.horsetrack.equinecare.modules.finance.service.ProtocolPhaseBilling phaseBilling;
     private final DispensingHistory dispensingHistory;
+    private final com.horsetrack.equinecare.modules.notification.service.AppNotificationService notifications;
 
     @Override
     @Transactional
@@ -75,7 +76,9 @@ public class ProtocolStockServiceImpl implements ProtocolStockService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public TreatmentProtocolDTO checkStock(Integer protocolId, StockCheckRequestDTO request) {
-        TreatmentProtocol protocol = findProtocol(protocolId);
+        Set<Integer> lockedOrders = lockOrdersForProtocol(protocolId, request);
+        TreatmentProtocol protocol = findProtocolForUpdate(protocolId);
+        requireOrdersAlreadyLocked(protocolId, lockedOrders);
         if (!CHECKABLE_STATES.contains(protocol.getState())) {
             throw new IllegalArgumentException("Không thể kiểm kho cho phác đồ " + protocol.getProtocolCode()
                     + " đang ở trạng thái " + protocol.getState() + ".");
@@ -87,7 +90,9 @@ public class ProtocolStockServiceImpl implements ProtocolStockService {
         Map<Integer, StockCheckRequestDTO.Shortage> shortageInfo = new HashMap<>();
         if (request != null && request.getShortages() != null) {
             for (StockCheckRequestDTO.Shortage s : request.getShortages()) {
-                shortageInfo.put(s.getItemId(), s);
+                if (shortageInfo.put(s.getItemId(), s) != null) {
+                    throw new IllegalArgumentException("Vật tư bị lặp trong kết quả kiểm kho: " + s.getItemId());
+                }
             }
         }
 
@@ -106,12 +111,18 @@ public class ProtocolStockServiceImpl implements ProtocolStockService {
 
         User checker = stockLedger.currentUser();
         String ref = "Giữ hàng cho phác đồ " + protocol.getProtocolCode();
-        boolean allHeld = true;
+        boolean allCovered = true;
+        boolean delayed = false;
+        LocalDate start = protocol.getPhases().stream().map(ProtocolPhase::getStartDate)
+                .filter(Objects::nonNull).min(LocalDate::compareTo).orElse(protocol.getRequiredBy());
         LocalDate latestEta = null;
 
         for (Map.Entry<Integer, Double> e : needed.entrySet()) {
             Integer itemId = e.getKey();
             double need = round2(e.getValue());
+            StockCheckRequestDTO.Shortage info = shortageInfo.get(itemId);
+            PurchaseOrder order = info != null && info.getPurchaseOrderId() != null
+                    ? validateOrderForItem(info.getPurchaseOrderId(), itemId, protocolId) : null;
             double available = round2(Math.max(0, stockLedger.availableLocked(itemId)));
             double held = Math.min(need, available);
 
@@ -127,25 +138,25 @@ public class ProtocolStockServiceImpl implements ProtocolStockService {
                     .build();
 
             if (held < need) {
-                allHeld = false;
-                StockCheckRequestDTO.Shortage info = shortageInfo.get(itemId);
-                if (info != null) {
-                    LocalDate eta = info.getEta();
-                    if (info.getPurchaseOrderId() != null) {
-                        PurchaseOrder po = validateOrderForItem(info.getPurchaseOrderId(), itemId);
-                        hold.setPurchaseOrderId(po.getOrderId());
-                        if (eta == null) {
-                            eta = po.getExpectedDeliveryDate();
-                        }
-                    }
-                    if (eta != null && eta.isBefore(LocalDate.now())) {
-                        throw new IllegalArgumentException("Ngày dự kiến có hàng của vật tư ID " + itemId + " không được ở trong quá khứ.");
-                    }
-                    hold.setEta(eta);
-                    if (eta != null && (latestEta == null || eta.isAfter(latestEta))) {
-                        latestEta = eta;
-                    }
+                // An ETA entered by the client is not evidence of an incoming shipment.
+                LocalDate eta = order == null ? null : order.getExpectedDeliveryDate();
+                double incoming = 0;
+                if (order != null) {
+                    hold.setPurchaseOrderId(order.getOrderId());
+                    double committed = holdRepository.findByPurchaseOrderIdAndStatus(order.getOrderId(), "SHORT").stream()
+                            .filter(h -> !protocolId.equals(h.getProtocolId()) && itemId.equals(h.getItem().getItemId()))
+                            .mapToDouble(h -> Math.max(0, h.getQtyNeeded() - h.getQtyHeld())).sum();
+                    incoming = Math.max(0, order.getLines().stream()
+                            .filter(l -> itemId.equals(l.getItem().getItemId()))
+                            .mapToDouble(l -> l.getRemainingQuantity()).sum() - committed);
                 }
+                hold.setEta(eta);
+                if (eta != null && (latestEta == null || eta.isAfter(latestEta))) {
+                    latestEta = eta;
+                }
+                boolean timely = eta != null && start != null && !eta.isAfter(start) && !eta.isBefore(LocalDate.now());
+                allCovered &= timely && round2(held + incoming) >= need;
+                delayed |= eta != null && start != null && eta.isAfter(start);
             }
 
             // Giữ phần đang có (kể cả khi thiếu) để không bị xuất cho việc khác
@@ -155,27 +166,33 @@ public class ProtocolStockServiceImpl implements ProtocolStockService {
             holdRepository.save(hold);
         }
 
-        if (allHeld) {
+        if (allCovered) {
             protocol.setState("STOCK_AVAILABLE");
+            protocol.setConfirmedAt(LocalDateTime.now());
             protocol.setIsDelayed(false);
             protocol.setWaitEta(null);
         } else {
-            // BR_07: không cấp thuốc, trả về cho bác sĩ quyết định (chờ hàng hoặc đổi phác đồ)
-            protocol.setState("STOCK_SHORTAGE");
+            protocol.setState("REQUIRES_VET_REVIEW");
             protocol.setWaitEta(latestEta);
-            protocol.setIsDelayed(latestEta != null && protocol.getRequiredBy() != null && latestEta.isAfter(protocol.getRequiredBy()));
+            protocol.setIsDelayed(delayed);
         }
         if (request != null && StringUtils.hasText(request.getNote())) {
             protocol.setNote(appendNote(protocol.getNote(), "Kho: " + request.getNote().trim()));
         }
         protocolRepository.save(protocol);
+        notifications.push(protocol.getVet(), "PROTOCOL_STOCK", "Kết quả kiểm kho " + protocol.getProtocolCode(),
+                allCovered ? "Kho đã duyệt vật tư cho toàn bộ phác đồ. Chỉ cấp phát khi hàng thực nhận và giai đoạn đủ điều kiện."
+                        : "Vật tư không đủ hoặc không về kịp ngày bắt đầu. Bác sĩ cần đổi đơn thuốc/phác đồ để kho kiểm lại.");
+        if (allCovered) {
+            phaseBilling.issuePhaseInvoices(protocol);
+        }
         return mapper.toDTO(protocol, true);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public TreatmentProtocolDTO dispense(Integer protocolId, List<Integer> phaseNos) {
-        TreatmentProtocol protocol = findProtocol(protocolId);
+        TreatmentProtocol protocol = findProtocolForUpdate(protocolId);
         if ("IN_TREATMENT".equals(protocol.getState()) && (phaseNos == null || phaseNos.isEmpty())) {
             return dispenseSupplement(protocol);
         }
@@ -183,12 +200,16 @@ public class ProtocolStockServiceImpl implements ProtocolStockService {
                 && !phaseBilling.isEmergency(protocol)) {
             throw new IllegalArgumentException("Phác đồ " + protocol.getProtocolCode() + " đang chờ chủ ngựa thanh toán, chưa cấp thêm thuốc.");
         }
-        if (!DISPENSABLE_STATES.contains(protocol.getState()) && !"IN_TREATMENT".equals(protocol.getState())) {
-            throw new IllegalArgumentException("Chỉ cấp thuốc khi bác sĩ đã xác nhận phác đồ (VET_CONFIRMED). Hiện tại: " + protocol.getState() + ".");
+        if (!DISPENSABLE_STATES.contains(protocol.getState()) && !"IN_TREATMENT".equals(protocol.getState())
+                && !(com.horsetrack.equinecare.modules.finance.service.ProtocolPhaseBilling.ON_HOLD.equals(protocol.getState())
+                && phaseBilling.isEmergency(protocol))) {
+            throw new IllegalArgumentException("Chỉ cấp thuốc khi kho đã duyệt toàn bộ phác đồ. Hiện tại: " + protocol.getState() + ".");
         }
         Set<Integer> already = phaseBilling.dispensedPhases(protocol);
+        Integer next = protocol.getPhases().stream().map(ProtocolPhase::getPhaseNo)
+                .filter(no -> !already.contains(no)).min(Integer::compareTo).orElse(null);
         List<ProtocolPhase> selected = protocol.getPhases().stream()
-                .filter(ph -> phaseNos == null || phaseNos.isEmpty() || phaseNos.contains(ph.getPhaseNo()))
+                .filter(ph -> phaseNos == null || phaseNos.isEmpty() ? ph.getPhaseNo().equals(next) : phaseNos.contains(ph.getPhaseNo()))
                 .filter(ph -> !already.contains(ph.getPhaseNo()))
                 .toList();
         if (phaseNos != null) {
@@ -204,13 +225,18 @@ public class ProtocolStockServiceImpl implements ProtocolStockService {
         if (selected.isEmpty()) {
             throw new IllegalArgumentException("Không còn giai đoạn nào cần cấp thuốc.");
         }
+        for (ProtocolPhase phase : selected) {
+            phaseBilling.assertCanStartPhase(protocol, phase.getPhaseNo());
+        }
         Map<Integer, Double> need = new LinkedHashMap<>();
         for (ProtocolPhase phase : selected) {
             for (ProtocolItem it : phase.getItems()) {
                 need.merge(it.getItem().getItemId(), it.getQuantity() == null ? 0d : it.getQuantity(), Double::sum);
             }
         }
-        List<StockHold> held = holdRepository.findByProtocolIdAndStatusIn(protocolId, List.of("HELD", "SHORT"));
+        Set<Integer> supplementIds = supplementHoldIds(protocolId);
+        List<StockHold> held = holdRepository.findByProtocolIdAndStatusIn(protocolId, List.of("HELD", "SHORT")).stream()
+                .filter(h -> !supplementIds.contains(h.getHoldId())).toList();
         if (held.stream().anyMatch(h -> "SHORT".equals(h.getStatus()) && need.containsKey(h.getItem().getItemId()))) {
             throw new IllegalArgumentException("Phác đồ " + protocol.getProtocolCode() + " chưa được giữ đủ hàng cho giai đoạn được chọn. Hãy kiểm kho lại.");
         }
@@ -284,20 +310,91 @@ public class ProtocolStockServiceImpl implements ProtocolStockService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    public void prepareReceipt(Integer orderId) {
+        Set<Integer> affected = receiptProtocols(orderId);
+        Set<Integer> lockedOrders = new TreeSet<>();
+        lockedOrders.add(orderId);
+        affected.forEach(id -> lockedOrders.addAll(linkedOrderIds(id)));
+        lockedOrders.forEach(orderRepository::findByIdForUpdate);
+        // Do not add locks after the snapshot: a concurrent reassessment must retry instead.
+        if (!affected.containsAll(receiptProtocols(orderId))) {
+            throw new IllegalStateException("Phác đồ liên kết đơn mua đã thay đổi, vui lòng thử nhận hàng lại.");
+        }
+        affected.forEach(protocolRepository::findByIdForUpdate);
+        affected.forEach(id -> requireOrdersAlreadyLocked(id, lockedOrders));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void recheckIncomingOrder(Integer orderId) {
+        PurchaseOrder order = orderRepository.findByIdForUpdate(orderId).orElse(null);
+        if (order == null) {
+            return;
+        }
+        Set<Integer> affected = new TreeSet<>();
+        holdRepository.findByPurchaseOrderIdAndStatus(orderId, "SHORT").forEach(h -> affected.add(h.getProtocolId()));
+        for (Integer protocolId : affected) {
+            TreatmentProtocol protocol = findProtocolForUpdate(protocolId);
+            if (Set.of("COMPLETED", "CANCELLED", "SUPERSEDED").contains(protocol.getState())) {
+                continue;
+            }
+            LocalDate start = protocol.getPhases().stream().map(ProtocolPhase::getStartDate)
+                    .filter(Objects::nonNull).min(LocalDate::compareTo).orElse(protocol.getRequiredBy());
+            LocalDate eta = order.getExpectedDeliveryDate();
+            boolean late = eta != null && start != null && eta.isAfter(start);
+            if (OPEN_PO_STATUSES.contains(order.getStatus()) && eta != null && start != null && !late
+                    && !eta.isBefore(LocalDate.now())) {
+                continue;
+            }
+            protocol.setIsDelayed(late);
+            protocol.setWaitEta(eta);
+            String message = "Đơn mua " + order.getOrderCode() + " không còn bảo đảm vật tư kịp ngày bắt đầu. Bác sĩ cần đổi đơn thuốc/phác đồ.";
+            protocol.setWaitNote(message);
+            if (!"IN_TREATMENT".equals(protocol.getState()) && phaseBilling.dispensedPhases(protocol).isEmpty()) {
+                protocol.setState("REQUIRES_VET_REVIEW");
+            }
+            protocolRepository.save(protocol);
+            notifications.push(protocol.getVet(), "PROTOCOL_STOCK", "Cần xem lại vật tư " + protocol.getProtocolCode(), message);
+        }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public void recheckAfterReceipt(Integer protocolId) {
-        TreatmentProtocol protocol = protocolRepository.findById(protocolId).orElse(null);
-        if (protocol == null || !RECEIPT_RECHECK_STATES.contains(protocol.getState())) {
+        Set<Integer> lockedOrders = lockOrdersForProtocol(protocolId, null);
+        TreatmentProtocol protocol = protocolRepository.findByIdForUpdate(protocolId).orElse(null);
+        if (protocol == null) {
+            return;
+        }
+        requireOrdersAlreadyLocked(protocolId, lockedOrders);
+        if (DISPENSABLE_STATES.contains(protocol.getState()) || "IN_TREATMENT".equals(protocol.getState())
+                || com.horsetrack.equinecare.modules.finance.service.ProtocolPhaseBilling.ON_HOLD.equals(protocol.getState())) {
+            // Top up existing holds only: previous phases may already have been dispensed.
+            for (StockHold hold : holdRepository.findByProtocolIdAndStatusIn(protocolId, List.of("SHORT"))) {
+                double missing = round2(hold.getQtyNeeded() - hold.getQtyHeld());
+                double extra = Math.min(missing, round2(Math.max(0, stockLedger.availableLocked(hold.getItem().getItemId()))));
+                if (extra > 0) {
+                    stockLedger.hold(hold.getItem().getItemId(), extra, "PROTOCOL", protocolId, "Giữ hàng sau nhập kho");
+                    hold.setQtyHeld(round2(hold.getQtyHeld() + extra));
+                    hold.setQtyAvailable(Math.max(hold.getQtyAvailable(), hold.getQtyHeld()));
+                }
+                if (hold.getQtyHeld() >= hold.getQtyNeeded()) {
+                    hold.setStatus("HELD");
+                }
+                holdRepository.save(hold);
+            }
+            return;
+        }
+        if (!RECEIPT_RECHECK_STATES.contains(protocol.getState())) {
             return;
         }
         StockCheckRequestDTO request = new StockCheckRequestDTO();
         request.setNote("Kiểm lại sau khi nhập hàng");
-        TreatmentProtocolDTO checked = checkStock(protocolId, request);
-        if ("STOCK_SHORTAGE".equals(checked.getState())) {
-            TreatmentProtocol again = findProtocol(protocolId);
-            again.setState("REQUIRES_VET_REVIEW");
-            again.setIsDelayed(again.getWaitEta() != null && again.getRequiredBy() != null && again.getWaitEta().isAfter(again.getRequiredBy()));
-            protocolRepository.save(again);
-        }
+        request.setShortages(holdRepository.findByProtocolIdAndStatusIn(protocolId, List.of("SHORT")).stream()
+                .filter(h -> h.getPurchaseOrderId() != null)
+                .filter(h -> orderRepository.findById(h.getPurchaseOrderId()).map(o -> OPEN_PO_STATUSES.contains(o.getStatus())).orElse(false))
+                .map(h -> new StockCheckRequestDTO.Shortage(h.getItem().getItemId(), null, h.getPurchaseOrderId())).toList());
+        checkStock(protocolId, request);
     }
 
     @Override
@@ -312,6 +409,7 @@ public class ProtocolStockServiceImpl implements ProtocolStockService {
             throw new IllegalArgumentException("Không có thuốc bổ sung đang chờ kho duyệt.");
         }
         for (StockHold h : pending) {
+            markSupplementHold(protocol, h);
             double need = round2(h.getQtyNeeded() == null ? 0 : h.getQtyNeeded());
             double available = round2(Math.max(0, stockLedger.availableLocked(h.getItem().getItemId())));
             double held = Math.min(need, available);
@@ -367,7 +465,7 @@ public class ProtocolStockServiceImpl implements ProtocolStockService {
         if (held > 0) {
             stockLedger.hold(item.getItemId(), held, "PROTOCOL", protocol.getProtocolId(), note);
         }
-        return holdRepository.save(StockHold.builder()
+        StockHold hold = holdRepository.save(StockHold.builder()
                 .protocolId(protocol.getProtocolId())
                 .item(item)
                 .qtyNeeded(need)
@@ -377,6 +475,8 @@ public class ProtocolStockServiceImpl implements ProtocolStockService {
                 .checkedBy(stockLedger.currentUser())
                 .checkedAt(LocalDateTime.now())
                 .build());
+        markSupplementHold(protocol, hold);
+        return hold;
     }
 
     /**
@@ -385,7 +485,11 @@ public class ProtocolStockServiceImpl implements ProtocolStockService {
      */
     private TreatmentProtocolDTO dispenseSupplement(TreatmentProtocol protocol) {
         Integer protocolId = protocol.getProtocolId();
-        List<StockHold> pending = holdRepository.findByProtocolIdAndStatusIn(protocolId, List.of("HELD", "SHORT"));
+        Set<Integer> supplementIds = supplementHoldIds(protocolId);
+        boolean allPhasesDispensed = phaseBilling.dispensedPhases(protocol).containsAll(
+                protocol.getPhases().stream().map(ProtocolPhase::getPhaseNo).toList());
+        List<StockHold> pending = holdRepository.findByProtocolIdAndStatusIn(protocolId, List.of("HELD", "SHORT")).stream()
+                .filter(h -> allPhasesDispensed || supplementIds.contains(h.getHoldId())).toList();
         if (pending.isEmpty()) {
             throw new IllegalArgumentException("Phác đồ " + protocol.getProtocolCode() + " đang điều trị và không có thuốc bổ sung chờ cấp.");
         }
@@ -433,9 +537,68 @@ public class ProtocolStockServiceImpl implements ProtocolStockService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phác đồ với ID: " + protocolId));
     }
 
-    private PurchaseOrder validateOrderForItem(Integer orderId, Integer itemId) {
-        PurchaseOrder po = orderRepository.findById(orderId)
+    private Set<Integer> supplementHoldIds(Integer protocolId) {
+        Set<Integer> ids = new HashSet<>();
+        var pattern = java.util.regex.Pattern.compile("SUPPLEMENT_HOLD:(\\d+)");
+        for (var note : noteRepository.findByProtocol_ProtocolIdOrderByWrittenAtAsc(protocolId)) {
+            var matcher = pattern.matcher(note.getContent() == null ? "" : note.getContent());
+            while (matcher.find()) {
+                ids.add(Integer.valueOf(matcher.group(1)));
+            }
+        }
+        return ids;
+    }
+
+    private void markSupplementHold(TreatmentProtocol protocol, StockHold hold) {
+        noteRepository.save(ProtocolProgressNote.builder().protocol(protocol).writtenBy(stockLedger.currentUser())
+                .writtenAt(LocalDateTime.now()).content("SUPPLEMENT_HOLD:" + hold.getHoldId()).build());
+    }
+
+    private TreatmentProtocol findProtocolForUpdate(Integer protocolId) {
+        return protocolRepository.findByIdForUpdate(protocolId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phác đồ với ID: " + protocolId));
+    }
+
+    private Set<Integer> linkedOrderIds(Integer protocolId) {
+        Set<Integer> ids = new TreeSet<>();
+        holdRepository.findByProtocolIdAndStatusIn(protocolId, List.of("HELD", "SHORT")).stream()
+                .map(StockHold::getPurchaseOrderId).filter(Objects::nonNull).forEach(ids::add);
+        return ids;
+    }
+
+    private Set<Integer> lockOrdersForProtocol(Integer protocolId, StockCheckRequestDTO request) {
+        Set<Integer> ids = linkedOrderIds(protocolId);
+        if (request != null && request.getShortages() != null) {
+            request.getShortages().stream().map(StockCheckRequestDTO.Shortage::getPurchaseOrderId)
+                    .filter(Objects::nonNull).forEach(ids::add);
+        }
+        ids.forEach(orderRepository::findByIdForUpdate);
+        return ids;
+    }
+
+    private void requireOrdersAlreadyLocked(Integer protocolId, Set<Integer> lockedOrders) {
+        if (!lockedOrders.containsAll(linkedOrderIds(protocolId))) {
+            throw new IllegalStateException("Đơn mua liên kết phác đồ đã thay đổi, vui lòng thử lại.");
+        }
+    }
+
+    private Set<Integer> receiptProtocols(Integer orderId) {
+        Set<Integer> ids = new TreeSet<>();
+        holdRepository.findByPurchaseOrderIdAndStatus(orderId, "SHORT").stream()
+                .map(StockHold::getProtocolId).forEach(ids::add);
+        Integer dedicatedProtocol = orderRepository.findProtocolIdByOrderId(orderId);
+        if (dedicatedProtocol != null) {
+            ids.add(dedicatedProtocol);
+        }
+        return ids;
+    }
+
+    private PurchaseOrder validateOrderForItem(Integer orderId, Integer itemId, Integer protocolId) {
+        PurchaseOrder po = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn mua hàng với ID: " + orderId));
+        if (po.getRequisitionId() != null || (po.getProtocolId() != null && !protocolId.equals(po.getProtocolId()))) {
+            throw new IllegalArgumentException("Đơn mua đã dành cho yêu cầu hoặc phác đồ khác.");
+        }
         if (!OPEN_PO_STATUSES.contains(po.getStatus())) {
             throw new IllegalArgumentException("Đơn mua " + po.getOrderCode() + " đang ở trạng thái " + po.getStatus() + ", không còn chờ hàng.");
         }

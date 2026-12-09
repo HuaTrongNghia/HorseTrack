@@ -13,6 +13,10 @@ import java.util.Optional;
 @Repository
 public interface TreatmentProtocolRepository extends JpaRepository<TreatmentProtocol, Integer> {
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM TreatmentProtocol p WHERE p.protocolId = :id")
+    Optional<TreatmentProtocol> findByIdForUpdate(@Param("id") Integer id);
+
     // Danh sách phác đồ, mới nhất trước; tham số null thì bỏ qua
     @Query("SELECT p FROM TreatmentProtocol p " +
             "WHERE (:state IS NULL OR p.state = :state) " +

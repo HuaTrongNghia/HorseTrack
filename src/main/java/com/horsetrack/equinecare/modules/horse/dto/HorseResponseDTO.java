@@ -24,6 +24,7 @@ public class HorseResponseDTO {
     private BigDecimal weightKg;
     private String healthStatus;
     private Boolean isLocked;
+    private LocalDateTime medicalRecoveredAt;
     private BigDecimal prizeSharePct;
     private Integer ownerId;
     private String ownerName;

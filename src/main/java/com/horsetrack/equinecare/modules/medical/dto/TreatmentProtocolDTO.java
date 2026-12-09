@@ -32,6 +32,8 @@ public class TreatmentProtocolDTO {
     private String replacedByProtocolCode;
     private String diagnosis;
     private String state;
+    private String paymentGate;
+    private Boolean medicalFrozen;
     private LocalDate requiredBy;
     private Boolean isDelayed;
     private Boolean trainingLocked;

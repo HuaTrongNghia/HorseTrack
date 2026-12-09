@@ -37,6 +37,7 @@ import java.util.stream.Collectors;
 public class MedicalService {
 
     private final HorseRepository horseRepository;
+    private final MedicalRecoveryService medicalRecoveryService;
     private static final Set<String> PROTOCOL_FINISHED = Set.of("COMPLETED", "CANCELLED", "SUPERSEDED");
 
     private final VetCaseRepository vetCaseRepository;
@@ -102,18 +103,20 @@ public class MedicalService {
 
     // 1. Hàm kích hoạt Khóa y tế (VetLock)
     @Transactional
-    public void applyVetLock(VetLockRequestDTO dto) throws Exception {
+    public void applyVetLock(VetLockRequestDTO dto) {
         Horse horse = horseRepository.findByIdForUpdate(dto.getHorseId())
-                .orElseThrow(() -> new Exception("Không tìm thấy ngựa với ID: " + dto.getHorseId()));
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ngựa với ID: " + dto.getHorseId()));
 
         if (Boolean.TRUE.equals(horse.getIsLocked())) {
-            throw new Exception("Ngựa này hiện đang bị khóa y tế rồi!");
+            throw new com.horsetrack.equinecare.common.exception.ConflictException("Ngựa này hiện đang bị khóa y tế rồi!");
         }
 
         horse.setIsLocked(true);
+        horse.setMedicalRecoveredAt(null);
+        horse.setMedicalRecoveryCaseId(null);
 
         // Chỉ Bác sĩ thú y khóa huấn luyện (MedicalController), kết luận ngựa chấn thương
-        horse.setHealthStatus("INJURED");
+        if (!"EMERGENCY".equals(horse.getHealthStatus())) horse.setHealthStatus("INJURED");
 
         horseRepository.save(horse);
         conditionNotifier.onStatus(horse, "INJURED", dto.getReason());
@@ -129,23 +132,8 @@ public class MedicalService {
 
     // 2. Hàm mở khóa y tế (Hồi phục)
     @Transactional
-    public void releaseVetLock(Integer horseId) throws Exception {
-        Horse horse = horseRepository.findByIdForUpdate(horseId)
-                .orElseThrow(() -> new Exception("Không tìm thấy ngựa!"));
-
-        if (!Boolean.TRUE.equals(horse.getIsLocked())) {
-            throw new Exception("Ngựa này hiện không bị khóa y tế, không cần mở khóa!");
-        }
-
-        horse.setIsLocked(false);
-
-        // Đặt lại health_status về trạng thái khỏe mạnh hợp lệ của DB (Ví dụ: "Healthy" hoặc "Khỏe mạnh")
-        horse.setHealthStatus("HEALTHY");
-
-        horseRepository.save(horse);
-        trainingLockHandler.onHorseUnlocked(horse);
-        auditTrail.record("VET_UNLOCK", "Horses", "isLocked=true",
-                "isLocked=false, health=HEALTHY | ngựa " + horse.getHorseName() + " (horse_id=" + horse.getHorseId() + ")");
+    public void releaseVetLock(Integer horseId) {
+        medicalRecoveryService.release(horseId);
     }
 
     // ==========================================
@@ -186,6 +174,8 @@ public class MedicalService {
             description = simulationView.overdueDescription(overdueSession, description);
         }
 
+        horse.setMedicalRecoveredAt(null);
+        horse.setMedicalRecoveryCaseId(null);
         VetCase vetCase = VetCase.builder()
                 .horse(horse)
                 .reportedBy(reporter)
@@ -244,7 +234,17 @@ public class MedicalService {
         vetCase.setOutcome(result.length() > 1000 ? result.substring(0, 1000) : result);
         vetCase.setAssignedVet(currentUser());
         vetCase.setStatus("MONITORING");
-        return toCaseDTO(vetCaseRepository.save(vetCase));
+        vetCaseRepository.save(vetCase);
+        if (Boolean.FALSE.equals(dto.getRequiresTreatment())) {
+            return closeCase(dto.getCaseId(), result + " | Tiếp tục theo dõi tình trạng");
+        }
+        if (Boolean.TRUE.equals(dto.getRequiresTreatment()) && !Boolean.TRUE.equals(vetCase.getHorse().getIsLocked())) {
+            VetLockRequestDTO lock = new VetLockRequestDTO();
+            lock.setHorseId(vetCase.getHorse().getHorseId());
+            lock.setReason(result);
+            applyVetLock(lock);
+        }
+        return toCaseDTO(vetCase);
     }
 
     /** Bác sĩ đóng ca khi không cần điều trị thêm (SRS màn hình 60). */
@@ -267,6 +267,12 @@ public class MedicalService {
         vetCase.setAssignedVet(vetCase.getAssignedVet() != null ? vetCase.getAssignedVet() : currentUser());
         vetCase.setClosedAt(LocalDateTime.now());
         VetCase saved = vetCaseRepository.save(vetCase);
+        appNotifications.push(saved.getHorse().getOwner(), "MEDICAL_CASE_CONCLUDED",
+                "Kết luận ca " + saved.getCaseCode(), saved.getOutcome(),
+                "/owner/horses/" + saved.getHorse().getHorseId());
+        appNotifications.push(saved.getReportedBy(), "MEDICAL_CASE_CONCLUDED",
+                "Kết luận ca " + saved.getCaseCode(), saved.getOutcome(),
+                "Groom".equals(saved.getReportedBy().getRoleName()) ? "/groom" : "/trainer");
         // Bác sĩ đóng ca mà không khóa huấn luyện: chỉ kết thúc buổi tập đang chờ, giáo án chạy tiếp
         Horse horse = saved.getHorse();
         if (horse != null && !Boolean.TRUE.equals(horse.getIsLocked())) {

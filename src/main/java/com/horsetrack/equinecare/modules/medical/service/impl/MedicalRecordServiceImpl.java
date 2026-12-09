@@ -31,6 +31,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class MedicalRecordServiceImpl implements MedicalRecordService {
 
+    private final com.horsetrack.equinecare.modules.medical.service.MedicalRecoveryService recovery;
     private final MedicalRecordRepository medicalRecordRepository;
     private final InjuryMarkRepository injuryMarkRepository;
     private final PrescriptionItemRepository prescriptionItemRepository;
@@ -76,6 +77,8 @@ public class MedicalRecordServiceImpl implements MedicalRecordService {
         if (ordersLockout) {
             // Bác sĩ chỉ định khóa tập => kết luận chấn thương (giá trị hợp lệ theo CHK_Horse_Health)
             horse.setIsLocked(true);
+            horse.setMedicalRecoveredAt(null);
+            horse.setMedicalRecoveryCaseId(null);
             horse.setHealthStatus("INJURED");
             horseRepository.save(horse);
             int cancelled = trainingLockHandler.onHorseLocked(horse, "Chỉ định khóa tập trong bệnh án: " + request.getDiagnosis());
@@ -195,12 +198,8 @@ public class MedicalRecordServiceImpl implements MedicalRecordService {
         record.setStatus("COMPLETED");
         medicalRecordRepository.save(record);
 
-        // Mở khóa VetLock cho ngựa
         if (horse != null) {
-            horse.setIsLocked(false);
-            horse.setHealthStatus("HEALTHY");
-            horseRepository.save(horse);
-            trainingLockHandler.onHorseUnlocked(horse);
+            recovery.release(horse.getHorseId());
         }
     }
 }

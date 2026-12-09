@@ -13,6 +13,14 @@ import java.util.Optional;
 @Repository
 public interface VetCaseRepository extends JpaRepository<VetCase, Integer> {
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT c FROM VetCase c WHERE c.caseId = :id")
+    Optional<VetCase> findByIdForUpdate(@Param("id") Integer id);
+
+    Optional<VetCase> findFirstByHorse_HorseIdAndStatusNotOrderByCaseIdDesc(Integer horseId, String status);
+
+    List<VetCase> findByHorse_HorseIdAndStatusNotIn(Integer horseId, Collection<String> statuses);
+
     // Ca khám mới nhất trước; reportedById/status null thì bỏ qua
     @Query("SELECT c FROM VetCase c " +
             "WHERE (:status IS NULL OR c.status = :status) " +

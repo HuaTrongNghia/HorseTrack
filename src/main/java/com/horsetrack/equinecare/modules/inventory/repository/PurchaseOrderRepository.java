@@ -14,6 +14,9 @@ public interface PurchaseOrderRepository extends JpaRepository<PurchaseOrder, In
     @Query("SELECT o FROM PurchaseOrder o WHERE o.orderId = :id")
     java.util.Optional<PurchaseOrder> findByIdForUpdate(@Param("id") Integer id);
 
+    @Query("SELECT o.protocolId FROM PurchaseOrder o WHERE o.orderId = :id")
+    Integer findProtocolIdByOrderId(@Param("id") Integer id);
+
     /**
      * Số lượng vật tư sắp về kịp trước ngày targetDate:
      * tổng phần chưa nhận (đặt - đã nhận) của các đơn còn đang chờ hàng.

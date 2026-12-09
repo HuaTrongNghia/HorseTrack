@@ -23,6 +23,12 @@ public interface ProtocolStockService {
      */
     void recheckAfterReceipt(Integer protocolId);
 
+    /** Reassess linked plans after a supplier changes an ETA or cancels an order. */
+    void recheckIncomingOrder(Integer orderId);
+
+    /** Acquire incoming-order and affected protocol locks before the receipt writes inventory. */
+    void prepareReceipt(Integer orderId);
+
     /** Trả lại toàn bộ hàng đang giữ của phác đồ (dùng khi hủy hoặc tạo phiên bản mới). */
     void releaseHolds(Integer protocolId, String note);
 

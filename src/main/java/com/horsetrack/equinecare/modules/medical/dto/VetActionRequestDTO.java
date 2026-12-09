@@ -18,4 +18,5 @@ public class VetActionRequestDTO {
     private String vetNotes;     
     
     private String treatmentDirection; 
+    private Boolean requiresTreatment;
 }

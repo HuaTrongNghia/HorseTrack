@@ -46,12 +46,8 @@ public class MedicalController {
     @PreAuthorize("hasAuthority('Veterinarian')")
     @Operation(summary = "Mở khóa huấn luyện", description = "Chỉ bác sĩ, khi ngựa đủ điều kiện tập lại.")
     public ResponseEntity<ApiResponse<String>> releaseVetLock(@PathVariable Integer horseId) {
-        try {
-            medicalService.releaseVetLock(horseId);
-            return ResponseEntity.ok(ApiResponse.ok("Đã mở khóa, ngựa có thể tập luyện trở lại.", null));
-        } catch (Exception e) {
-            return ResponseEntity.badRequest().body(ApiResponse.error(e.getMessage()));
-        }
+        medicalService.releaseVetLock(horseId);
+        return ResponseEntity.ok(ApiResponse.ok("Đã mở khóa, ngựa có thể tập luyện trở lại.", null));
     }
 
     // API 3: Hộp thư ca khám. Bác sĩ xem mọi ca; Groom / Trainer chỉ xem ca do chính mình báo

@@ -46,7 +46,7 @@ class HorseRegistrationNotificationTest {
     private final HorseServiceImpl service = new HorseServiceImpl(horses, users, null, registrations,
             mock(EntityManager.class), null, null, null, mock(TrainingPlanRepository.class), notifications,
             null, null, new RegistrationAttachmentService(files, registrations, horses, users, null),
-            null, null, mock(HorsePhotoService.class));
+            null, null, mock(HorsePhotoService.class), null);
 
     @BeforeEach
     void setup() {

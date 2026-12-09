@@ -69,6 +69,12 @@ public class Horse {
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
+    @Column(name = "medical_recovered_at")
+    private LocalDateTime medicalRecoveredAt;
+
+    @Column(name = "medical_recovery_case_id")
+    private Integer medicalRecoveryCaseId;
+
     // Archive approved departures while retaining invoice and medical history.
     @Column(name = "deleted_at")
     private LocalDateTime deletedAt;

@@ -32,7 +32,7 @@ public class StockCheckRequestDTO {
         @NotNull(message = "Phải chọn vật tư (itemId)")
         private Integer itemId;
 
-        // Ngày dự kiến có hàng; bỏ trống thì lấy ngày về của đơn mua (nếu có)
+        // Tương thích FE cũ; chỉ ETA lưu trên đơn mua được dùng để duyệt phác đồ.
         private LocalDate eta;
 
         // Đơn mua hàng đang chờ cho vật tư này (tùy chọn)
