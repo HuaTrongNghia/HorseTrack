@@ -17,6 +17,7 @@ import java.util.List;
 @AllArgsConstructor
 public class HorseRejectRequestDTO {
 
+    // BR_F1_04: Bắt buộc có lý do từ chối. DTO chưa áp dụng mức tối thiểu 10 ký tự của SRS.
     @NotBlank(message = "Lý do từ chối (reason) là bắt buộc")
     @Size(max = 500, message = "Lý do từ chối không được vượt quá 500 ký tự")
     private String reason;

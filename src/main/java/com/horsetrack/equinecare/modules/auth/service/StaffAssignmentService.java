@@ -53,6 +53,7 @@ public class StaffAssignmentService {
     @Transactional
     public GroomZoneResponseDTO updateGroomZone(Integer userId, String barnZone) {
         ZoneChange change = prepareZone(userId, barnZone);
+        // BR_F2.1_06: Đổi khu chuồng cần nhân viên chấp nhận yêu cầu phân công.
         assignmentRequests.openGroomZone(change.groom, change.oldZone, change.newZone, currentUser());
         return toDTO(change.groom, change.oldZone);
     }
@@ -78,6 +79,7 @@ public class StaffAssignmentService {
         User groom = findGroom(userId);
         String newZone = StringUtils.hasText(barnZone) ? barnZone.trim() : null;
         if (newZone != null) {
+            // BR_GEN_09: Chỉ phân khu cho nhân viên đã xác nhận tài khoản.
             StaffAccountService.requireConfirmed(groom, "phân công khu chuồng");
             String finalZone = newZone;
             newZone = stallRepository.findDistinctBarnZones().stream()

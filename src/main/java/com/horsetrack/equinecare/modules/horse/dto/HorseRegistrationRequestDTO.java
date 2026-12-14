@@ -23,6 +23,7 @@ public class HorseRegistrationRequestDTO {
     private String horseName;
 
     @NotNull(message = "Date of birth is required")
+    // BR_F1_01: Ngày sinh phải trong quá khứ.
     @Past(message = "Date of birth must be in the past")
     private LocalDate dob;
 
@@ -35,6 +36,7 @@ public class HorseRegistrationRequestDTO {
     private String pedigree;
 
     @NotNull(message = "Weight is required")
+    // BR_F1_01: Cân nặng phải dương.
     @DecimalMin(value = "0.1", message = "Weight must be greater than or equal to 0.1")
     private BigDecimal weightKg;
 
@@ -43,6 +45,7 @@ public class HorseRegistrationRequestDTO {
     private String color;
 
     // Chiều cao đến vai theo cm (120-205 cm)
+    // BR_F1_01: Chiều cao nhập theo cm phải từ 120 đến 205.
     @DecimalMin(value = "120.0", message = "Chiều cao (heightCm) từ 120 cm")
     @jakarta.validation.constraints.DecimalMax(value = "205.0", message = "Chiều cao (heightCm) không vượt quá 205 cm")
     @jakarta.validation.constraints.Digits(integer = 3, fraction = 1, message = "Chiều cao tối đa 1 chữ số thập phân")

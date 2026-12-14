@@ -42,6 +42,7 @@ public class CareTaskSlaMonitor {
     @Value("${app.care.sla-minutes:45}")
     private long slaMinutes;
 
+    // BR_F4_04: Mặc định kiểm tra mỗi 5 phút, báo quản lý một lần cho mỗi việc trễ quá 45 phút.
     @Scheduled(fixedDelayString = "${app.care.sla-check-ms:300000}", initialDelayString = "${app.care.sla-initial-delay-ms:60000}")
     @Transactional
     public void checkOverdueTasks() {

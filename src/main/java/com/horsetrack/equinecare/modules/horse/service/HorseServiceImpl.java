@@ -109,6 +109,7 @@ public class HorseServiceImpl implements HorseService {
 
     // Chủ ngựa chỉ được thao tác trên dữ liệu của chính mình; nhân viên CLB không bị giới hạn
     private void checkOwnerAccess(Integer ownerId, String message) {
+        // BR_GEN_06: Chủ ngựa chỉ được truy cập hồ sơ ngựa của mình.
         if (currentUserHasRole(ROLE_OWNER) && !currentUser().getUserId().equals(ownerId)) {
             throw new AccessDeniedException(message);
         }
@@ -292,6 +293,7 @@ public class HorseServiceImpl implements HorseService {
     @Override
     @Transactional
     public HorseResponseDTO assignTrainer(Integer horseId, HorseAssignTrainerRequestDTO request) {
+        // BR_F2.1_06: Phân công HLV có hiệu lực ngay và thông báo cho HLV cũ, mới.
         PreparedTrainer prepared = prepareTrainer(horseId, request.getTrainerId());
         Horse horse = prepared.horse;
         User trainer = prepared.trainer;
@@ -334,6 +336,7 @@ public class HorseServiceImpl implements HorseService {
     }
 
     private void assertNoOpenPlan(Horse horse) {
+        // BR_F2.1_06: Không đổi hoặc gỡ HLV khi ngựa còn giáo án mở.
         for (String st : com.horsetrack.equinecare.modules.training.service.TrainingPlanActivator.OPEN_PLAN_STATUSES) {
             if (!trainingPlanRepository.findByHorse_HorseIdAndStatus(horse.getHorseId(), st).isEmpty()) {
                 throw new IllegalArgumentException("Ngựa " + horse.getHorseName() + " đang có giáo án " + st
@@ -343,6 +346,7 @@ public class HorseServiceImpl implements HorseService {
     }
 
     private void assertTrainerCapacity(User trainer, Horse horse) {
+        // BR_F2.1_06: Mỗi HLV quản lý tối đa 5 ngựa.
         if (horse.getAssignedTrainer() != null && trainer.getUserId().equals(horse.getAssignedTrainer().getUserId())) {
             return;
         }
@@ -367,6 +371,7 @@ public class HorseServiceImpl implements HorseService {
         if (Boolean.FALSE.equals(trainer.getIsActive())) {
             throw new IllegalArgumentException("Tài khoản Trainer " + trainer.getFullName() + " đã bị vô hiệu hóa.");
         }
+        // BR_GEN_09: HLV phải xác nhận tài khoản trước khi nhận ngựa.
         com.horsetrack.equinecare.modules.auth.service.StaffAccountService.requireConfirmed(trainer, "phân công phụ trách ngựa");
         User previous = horse.getAssignedTrainer();
         if (previous != null && previous.getUserId().equals(trainer.getUserId())) {
@@ -442,6 +447,7 @@ public class HorseServiceImpl implements HorseService {
         } else if (ownerId == null) {
             throw new IllegalArgumentException("Phải chọn chủ ngựa (ownerId).");
         }
+        // BR_F1_02: Tên ngựa không được trùng trong cùng một chủ.
         if (horseRepository.existsByHorseNameAndOwner_UserId(request.getHorseName(), ownerId)) {
             throw new IllegalArgumentException("Bạn đã có ngựa tên '" + request.getHorseName() + "'.");
         }
@@ -476,6 +482,7 @@ public class HorseServiceImpl implements HorseService {
         Horse saved = horseRepository.saveAndFlush(horse);
 
         // Mỗi lần nộp là một hồ sơ chờ Club Manager duyệt
+        // BR_F1_03: Hồ sơ đăng ký mới chờ Quản lý CLB duyệt.
         HorseRegistration registration = registrationRepository.saveAndFlush(HorseRegistration.builder()
                 .horse(saved)
                 .owner(owner)
@@ -502,11 +509,13 @@ public class HorseServiceImpl implements HorseService {
         // Quản lý CLB chỉ duyệt khi hồ sơ có ảnh/tệp giấy tờ sở hữu thật để đối chiếu nội dung
         List<com.horsetrack.equinecare.modules.horse.dto.RegistrationAttachmentDTO> docs =
                 attachmentService.byRegistration(List.of(reg.getRegistrationId())).getOrDefault(reg.getRegistrationId(), List.of());
+        // BR_F1_07: Chặn duyệt khi thiếu giấy tờ sở hữu. Chưa kiểm tra chứng nhận sức khỏe tại đây.
         if (docs.stream().noneMatch(d -> "OWNERSHIP".equalsIgnoreCase(d.getDocType()))) {
             throw new IllegalArgumentException("Hồ sơ chưa có ảnh/tệp giấy tờ sở hữu. Không thể duyệt khi chưa xem được nội dung giấy tờ; hãy từ chối và cho phép nộp lại.");
         }
 
         // SRS: chỉ duyệt khi mọi mục kiểm tra đều đạt
+        // BR_F1_03: Nếu có checklist, kiểm tra danh tính và sở hữu. SRS còn yêu cầu kiểm tra sức khỏe.
         if (request.getChecks() != null && !request.getChecks().isEmpty()) {
             Set<String> keys = request.getChecks().stream().map(c -> c.getCheckKey().toUpperCase()).collect(Collectors.toSet());
             if (!keys.containsAll(REQUIRED_CHECKS)) {
@@ -519,6 +528,7 @@ public class HorseServiceImpl implements HorseService {
 
         Stall stall = stallRepository.findByIdForUpdate(request.getStallId())
                 .orElseThrow(() -> new IllegalArgumentException("Chuồng không hợp lệ hoặc đã có ngựa."));
+        // BR_F1_05: Chỉ cấp chuồng trống và sạch khi duyệt hồ sơ.
         if (stallRepository.existsByIdAndHorseIsNotNull(stall.getStallId())) {
             throw new IllegalArgumentException("Chuồng không hợp lệ hoặc đã có ngựa.");
         }
@@ -538,6 +548,7 @@ public class HorseServiceImpl implements HorseService {
         reg.setDecidedBy(manager);
         reg.setDecidedAt(LocalDateTime.now());
         registrationRepository.saveAndFlush(reg);
+        // BR_F1_06: Ghi nhật ký quyết định duyệt hồ sơ.
         auditTrail.record("APPROVE_HORSE", "Horse_Registrations", "PENDING_REVIEW",
                 "APPROVED " + reg.getRegistrationCode() + " | ngựa " + horse.getHorseName() + " (horse_id=" + horse.getHorseId() + ") | chuồng " + stall.getStallCode());
         String approvedNote = trimToNull(request.getNote());
@@ -567,6 +578,7 @@ public class HorseServiceImpl implements HorseService {
         reg.setDecidedBy(manager);
         reg.setDecidedAt(LocalDateTime.now());
         registrationRepository.saveAndFlush(reg);
+        // BR_F1_06: Ghi nhật ký quyết định từ chối hồ sơ.
         auditTrail.record("REJECT_HORSE", "Horse_Registrations", "PENDING_REVIEW",
                 "REJECTED " + reg.getRegistrationCode() + " | ngựa " + horse.getHorseName() + " (horse_id=" + horse.getHorseId() + ") | cho nộp lại: "
                         + reg.getAllowResubmit() + " | Lý do: " + reg.getDecisionNote());
@@ -616,6 +628,7 @@ public class HorseServiceImpl implements HorseService {
                 .firstIssue(trimToNull(request.getNote()))
                 .allowResubmit(false)
                 .build());
+        // BR_F1_04: Giữ các giấy tờ đã tải lên khi nộp lại hồ sơ bị từ chối.
         attachmentService.carryForward(latest, registration);
         notifyRegistrationManagers(registration, "Hồ sơ đăng ký ngựa được nộp lại");
         entityManager.refresh(horse);

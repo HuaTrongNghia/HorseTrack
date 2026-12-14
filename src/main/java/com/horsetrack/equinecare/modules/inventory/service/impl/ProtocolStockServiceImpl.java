@@ -161,6 +161,7 @@ public class ProtocolStockServiceImpl implements ProtocolStockService {
 
             // Giữ phần đang có (kể cả khi thiếu) để không bị xuất cho việc khác
             if (held > 0) {
+                // BR_F3_04: Giữ phần thuốc có sẵn cho phác đồ sau khi kiểm kho.
                 stockLedger.hold(itemId, held, "PROTOCOL", protocolId, ref);
             }
             holdRepository.save(hold);
@@ -172,6 +173,7 @@ public class ProtocolStockServiceImpl implements ProtocolStockService {
             protocol.setIsDelayed(false);
             protocol.setWaitEta(null);
         } else {
+            // BR_F3_05: Trả phác đồ cho bác sĩ xem lại nếu nguồn thuốc không đáp ứng kịp.
             protocol.setState("REQUIRES_VET_REVIEW");
             protocol.setWaitEta(latestEta);
             protocol.setIsDelayed(delayed);
@@ -184,6 +186,7 @@ public class ProtocolStockServiceImpl implements ProtocolStockService {
                 allCovered ? "Kho đã duyệt vật tư cho toàn bộ phác đồ. Chỉ cấp phát khi hàng thực nhận và giai đoạn đủ điều kiện."
                         : "Vật tư không đủ hoặc không về kịp ngày bắt đầu. Bác sĩ cần đổi đơn thuốc/phác đồ để kho kiểm lại.");
         if (allCovered) {
+            // BR_F3_07: Kho duyệt sẽ lập hóa đơn giai đoạn đến lượt, không đợi bác sĩ xác nhận lại.
             phaseBilling.issuePhaseInvoices(protocol);
         }
         return mapper.toDTO(protocol, true);
@@ -226,6 +229,7 @@ public class ProtocolStockServiceImpl implements ProtocolStockService {
             throw new IllegalArgumentException("Không còn giai đoạn nào cần cấp thuốc.");
         }
         for (ProtocolPhase phase : selected) {
+            // BR_F3_06: Kiểm tra thanh toán trước khi cấp từng giai đoạn. BE cũng cho cấp từ STOCK_AVAILABLE.
             phaseBilling.assertCanStartPhase(protocol, phase.getPhaseNo());
         }
         Map<Integer, Double> need = new LinkedHashMap<>();
@@ -237,6 +241,7 @@ public class ProtocolStockServiceImpl implements ProtocolStockService {
         Set<Integer> supplementIds = supplementHoldIds(protocolId);
         List<StockHold> held = holdRepository.findByProtocolIdAndStatusIn(protocolId, List.of("HELD", "SHORT")).stream()
                 .filter(h -> !supplementIds.contains(h.getHoldId())).toList();
+        // BR_F3_05: Chưa nhận đủ thuốc thực tế thì không được xuất kho.
         if (held.stream().anyMatch(h -> "SHORT".equals(h.getStatus()) && need.containsKey(h.getItem().getItemId()))) {
             throw new IllegalArgumentException("Phác đồ " + protocol.getProtocolCode() + " chưa được giữ đủ hàng cho giai đoạn được chọn. Hãy kiểm kho lại.");
         }
@@ -327,6 +332,7 @@ public class ProtocolStockServiceImpl implements ProtocolStockService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void recheckIncomingOrder(Integer orderId) {
+        // BR_F3_05: Đánh giá lại phác đồ và báo bác sĩ khi đơn nhập không còn đáp ứng đúng hạn.
         PurchaseOrder order = orderRepository.findByIdForUpdate(orderId).orElse(null);
         if (order == null) {
             return;

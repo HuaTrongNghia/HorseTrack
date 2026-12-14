@@ -64,6 +64,7 @@ public class AuthController {
         }
     }
 
+    // BR_GEN_04: Chỉ Quản lý CLB được tạo tài khoản và chọn vai trò nhân viên.
     @PostMapping("/staff/create")
     @PreAuthorize("hasAuthority('Club Manager')")
     @Operation(summary = "Quản lý tạo nhân viên", description = "Chỉ dành cho Club Manager. Tạo xong hệ thống gửi email gồm email đăng nhập, mật khẩu và nút \"Xác nhận tài khoản\". "

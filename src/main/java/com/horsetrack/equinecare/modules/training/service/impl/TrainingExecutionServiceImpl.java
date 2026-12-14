@@ -141,6 +141,7 @@ public class TrainingExecutionServiceImpl implements TrainingExecutionService {
         boolean isAssigned = session.getAssignedTo() != null && session.getAssignedTo().getUserId().equals(user.getUserId());
         boolean isTrainerOrManager = "Trainer".equalsIgnoreCase(user.getRoleName()) || "Club Manager".equalsIgnoreCase(user.getRoleName());
 
+        // BR_F2.2_03: Kiểm tra người nhận phiên. Nhánh này còn cho phép HLV và quản lý thao tác.
         if (!isAssigned && !isTrainerOrManager) {
             throw new AccessDeniedException("You are not assigned to this session");
         }
@@ -170,11 +171,13 @@ public class TrainingExecutionServiceImpl implements TrainingExecutionService {
             throw new IllegalArgumentException("Buổi tập chưa được xác nhận. Hãy xác nhận buổi tập trước khi hoàn thành.");
         }
 
+        // BR_F2.2_03: Hủy buổi tập phải ghi lý do.
         if ("CANCELLED".equalsIgnoreCase(request.getStatus()) && (request.getNotes() == null || request.getNotes().trim().isEmpty())) {
             throw new IllegalArgumentException("Phải ghi lý do (notes) khi hủy buổi tập.");
         }
 
         // F22-01 (BR_01): ngựa đang khóa huấn luyện thì không được tập / hoàn thành buổi tập (chỉ được hủy)
+        // BR_F2.2_01: Khóa y tế chặn hoàn tất buổi tập.
         if ("COMPLETED".equalsIgnoreCase(request.getStatus()) && session.getTrainingPlan() != null
                 && session.getTrainingPlan().getHorse() != null && Boolean.TRUE.equals(session.getTrainingPlan().getHorse().getIsLocked())) {
             throw new IllegalArgumentException("Ngựa " + session.getTrainingPlan().getHorse().getHorseName()
@@ -195,6 +198,7 @@ public class TrainingExecutionServiceImpl implements TrainingExecutionService {
             // Phòng khi tác vụ định kỳ chưa kịp chạy: giáo án đủ điều kiện thì kích hoạt trước khi ghi nhận kết quả
             planActivator.tryActivate(session.getTrainingPlan(), LocalDate.now());
             TrainingPlan plan = session.getTrainingPlan();
+            // BR_F2.2_06: Chỉ hoàn thành buổi khi giáo án đang hoạt động.
             if (plan != null && !TrainingPlanActivator.PLAN_ACTIVE.equalsIgnoreCase(plan.getStatus())) {
                 throw new IllegalArgumentException("Giáo án '" + plan.getPlanName() + "' đang ở trạng thái " + plan.getStatus()
                         + " (chưa tới ngày bắt đầu " + plan.getStartDate() + "), chưa thể hoàn thành buổi tập.");
@@ -245,6 +249,7 @@ public class TrainingExecutionServiceImpl implements TrainingExecutionService {
         String caseCode = null;
         // Buổi tập kết thúc ngay (STOPPED) để HLV đánh giá; gửi bác sĩ thì kèm ca khám, bác sĩ quyết định khóa / không khóa sau
         session.setStatus(TrainingPlanActivator.SESSION_STOPPED);
+        // BR_F2.2_02: Khi HLV chọn dừng và chuyển bác sĩ, lập ca khám từ phiên tập.
         if (requestVet && horse != null) {
             var vetCase = vetCaseRepository.saveAndFlush(com.horsetrack.equinecare.modules.medical.entity.VetCase.builder()
                     .horse(horse)
@@ -287,6 +292,7 @@ public class TrainingExecutionServiceImpl implements TrainingExecutionService {
         TrainingSession session = trainingSessionRepository.findByIdForUpdate(sessionId)
                 .orElseThrow(() -> new com.horsetrack.equinecare.common.exception.ResourceNotFoundException("Không tìm thấy buổi tập với ID: " + sessionId));
 
+        // BR_F2.2_06: Chỉ người được giao xác nhận phiên đang chờ, chưa qua ngày tập và ngựa không bị khóa.
         if (session.getAssignedTo() == null || !session.getAssignedTo().getUserId().equals(user.getUserId())) {
             throw new AccessDeniedException("Bạn không được phân công buổi tập này");
         }

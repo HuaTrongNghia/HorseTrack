@@ -246,6 +246,7 @@ public class TournamentService {
             e.setPrizeAwarded(prize);
             e.setStatus(CompetitionEntry.RESULT_RECORDED);
             entryRepository.save(e);
+            // BR_F5_05: Ghi nhật ký kết quả và thông báo cho chủ ngựa.
             notifier.audit("RECORD_RACE_RESULT", before, e, "hạng " + it.getRank() + " | thưởng " + prize.stripTrailingZeros().toPlainString());
             notifier.notify(e.getOwner(), "[HorseTrack] Kết quả thi đấu của ngựa " + e.getHorse().getHorseName(),
                     "<p>Ngựa <b>" + esc(e.getHorse().getHorseName()) + "</b> về hạng <b>" + e.getRankPosition() + "</b> tại giải <b>"
@@ -287,11 +288,13 @@ public class TournamentService {
     // Chỉ ngựa đã duyệt hồ sơ và được cấp chuồng mới hiện trong danh sách chọn ngựa đi giải
     private List<Horse> approvedHorses(User owner) {
         return horseRepository.findByOwnerUserId(owner.getUserId()).stream()
+                // BR_F5_07: Loại ngựa chưa duyệt hoặc chưa có chuồng khỏi danh sách dự giải.
                 .filter(h -> Horse.APPROVAL_APPROVED.equals(h.getApprovalStatus()) && h.getStall() != null)
                 .toList();
     }
 
     private OwnerTournamentDTO ownerView(ExternalCompetition c, User owner, List<Horse> horses) {
+        // BR_F5_02: Xếp hạng ngựa đủ điều kiện theo phong độ và trả lý do cho ngựa không đạt.
         List<HorseEligibilityDTO> ranked = eligibility.rank(horses, c);
         List<CompetitionEntry> mine = entryRepository.findByCompetition_CompetitionIdAndOwner_UserIdOrderByProposedAtDesc(c.getCompetitionId(), owner.getUserId());
         CompetitionEntry active = mine.stream().filter(e -> CompetitionEntry.ACTIVE.contains(e.getStatus())).findFirst().orElse(null);

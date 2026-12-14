@@ -87,6 +87,7 @@ public class SimulationView {
     }
 
     public boolean isTrainerOverdue(TrainingSession session, List<TrainingAlert> alerts) {
+        // BR_F2.2_08: Chỉ tính quá hạn khi cảnh báo vẫn chưa được xác nhận, mặc định 10 phút từ lúc dừng.
         LocalDateTime deadline = trainerDeadline(session);
         return deadline != null && LocalDateTime.now().isAfter(deadline)
                 && alerts.stream().anyMatch(a -> TrainingAlert.UNSEEN.equals(a.getStatus()));

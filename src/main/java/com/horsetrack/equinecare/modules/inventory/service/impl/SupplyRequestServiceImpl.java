@@ -54,6 +54,7 @@ public class SupplyRequestServiceImpl implements SupplyRequestService {
         InventoryItem item = itemRepository.findById(request.getItemId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy vật tư với ID: " + request.getItemId()));
         // Groom chỉ được yêu cầu vật tư thông thường; thuốc và vaccine đi theo phác đồ của bác sĩ
+        // BR_F4_05: Nhân viên chuồng chỉ được xin vật tư thường, không xin thuốc hay vắc xin.
         if (com.horsetrack.equinecare.modules.inventory.service.ItemCategories.isMedical(item.getCategory())) {
             throw new IllegalArgumentException("Groom chỉ yêu cầu được vật tư thông thường. Thuốc và vaccine ("
                     + item.getItemName() + ") phải đi theo phác đồ của bác sĩ thú y.");

@@ -50,6 +50,7 @@ public class TrainingPlanActivator {
     /** Chuyển giáo án PENDING sang ACTIVE nếu đủ điều kiện. Trả về true khi vừa được kích hoạt. */
     @Transactional
     public boolean tryActivate(TrainingPlan plan, LocalDate today) {
+        // BR_F2.1_07: Chỉ kích hoạt giáo án chờ khi đã đến ngày bắt đầu và có buổi được xác nhận.
         if (plan == null || !PLAN_PENDING.equalsIgnoreCase(plan.getStatus())) {
             return false;
         }

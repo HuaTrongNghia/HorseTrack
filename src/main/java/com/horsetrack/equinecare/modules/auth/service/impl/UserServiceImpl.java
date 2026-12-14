@@ -242,6 +242,7 @@ public class UserServiceImpl implements UserService {
                 ipAddress
         );
 
+        // BR_GEN_08: Gửi lý do khóa tài khoản qua email nếu có địa chỉ nhận.
         if (user.getEmail() != null && !user.getEmail().isBlank()) {
             try {
                 emailService.sendAsync("ACCOUNT_LOCKED", user.getEmail(), "[HorseTrack] Tài khoản của bạn đã bị khóa",

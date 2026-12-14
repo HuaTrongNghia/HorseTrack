@@ -50,6 +50,7 @@ public class HorseHealthController {
         return ResponseEntity.ok(ApiResponse.ok("Lấy danh sách chấn thương thành công", horseHealthService.listForHorse(id)));
     }
 
+    // BR_F3_02: Chỉ bác sĩ được ghi nhận chấn thương.
     @PostMapping("/{id}/injuries")
     @PreAuthorize("hasAuthority('Veterinarian')")
     @Operation(summary = "Đánh dấu chấn thương", description = "Chỉ bác sĩ ghi vị trí và mức độ chấn thương trên ngựa.")
@@ -65,6 +66,7 @@ public class HorseHealthController {
         return ResponseEntity.ok(ApiResponse.ok("Đã gỡ đánh dấu chấn thương", null));
     }
 
+    // BR_F3_02: Chỉ bác sĩ được cập nhật sức khỏe qua API này.
     @PutMapping("/{id}/health-status")
     @PreAuthorize("hasAuthority('Veterinarian')")
     @Operation(summary = "Cập nhật trạng thái sức khỏe", description = "Chỉ bác sĩ đổi healthStatus của ngựa.")

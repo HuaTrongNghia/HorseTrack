@@ -38,6 +38,7 @@ public class RaceTrainingGuard {
         LocalDate lastRace = to == null ? LocalDate.of(9999, 12, 31) : to.plusDays(SAFE_DAYS);
         for (CompetitionEntry e : entryRepository.findByHorseAndRaceDateBetween(horse.getHorseId(), CompetitionEntry.TRAINER_CONFIRMED, from, lastRace)) {
             LocalDate race = e.getCompetition().getStartDate();
+            // BR_F5_03: Chặn tập cường độ cao trong 7 ngày trước giải khi ngựa đã vào luồng khám thi đấu.
             LocalDate windowStart = race.minusDays(SAFE_DAYS);
             if ((to == null || !to.isBefore(windowStart)) && !from.isAfter(race)) {
                 throw new IllegalArgumentException("Không thể " + action + " cường độ Cao: ngựa " + horse.getHorseName() + " đang chuẩn bị thi giải "

@@ -69,6 +69,7 @@ public class OtpService {
         // compute() khóa theo key: 2 yêu cầu gửi cùng lúc không thể cùng vượt qua thời gian chờ
         long[] wait = {0};
         lastIssued.compute(key, (k, last) -> {
+            // BR_GEN_05: Chặn cấp lại OTP trong thời gian chờ.
             if (last != null && last.plusSeconds(cooldownSeconds).isAfter(now)) {
                 wait[0] = Math.max(cooldownSeconds - (now.getEpochSecond() - last.getEpochSecond()), 1);
                 return last;
@@ -84,6 +85,7 @@ public class OtpService {
     /** Tạo mã mới (thay thế mã cũ nếu có) và trả về mã gốc để gửi email. */
     public String issue(String email, Purpose purpose) {
         String key = key(email, purpose);
+        // BR_GEN_05: Sinh OTP 6 chữ số thay mã cũ và đặt hạn sử dụng.
         String otp = String.format("%06d", RANDOM.nextInt(1_000_000));
         codes.put(key, new Entry(hash(key, otp), Instant.now().plusSeconds(ttlSeconds), 0));
         return otp;
@@ -103,6 +105,7 @@ public class OtpService {
         if (entry == null) {
             throw new IllegalArgumentException("Mã OTP không tồn tại hoặc đã được sử dụng. Hãy yêu cầu mã mới.");
         }
+        // BR_GEN_05: Hủy OTP khi hết hạn, đủ số lần sai hoặc đã xác minh thành công.
         if (entry.expiresAt().isBefore(Instant.now())) {
             codes.remove(key);
             throw new IllegalArgumentException("Mã OTP đã hết hạn (hiệu lực " + ttlText() + "). Hãy yêu cầu mã mới.");

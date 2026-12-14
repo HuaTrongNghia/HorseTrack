@@ -108,6 +108,7 @@ public class RaceProposalService {
         if (!RaceMapper.isOpen(c)) {
             throw new IllegalArgumentException("Giải " + c.getCompetitionName() + " đã hết hạn đăng ký hoặc đã kết thúc.");
         }
+        // BR_F5_11: Mỗi chủ chỉ có một đề xuất còn hiệu lực trong cùng giải.
         List<CompetitionEntry> mine = entryRepository.findByCompetition_CompetitionIdAndOwner_UserIdOrderByProposedAtDesc(c.getCompetitionId(), owner.getUserId());
         mine.stream().filter(e -> CompetitionEntry.ACTIVE.contains(e.getStatus())).findFirst().ifPresent(e -> {
             throw new IllegalArgumentException("Mỗi chủ ngựa chỉ có 1 đề xuất còn hiệu lực cho mỗi giải. Bạn đã có đề xuất " + RaceNotifier.code(e)
@@ -116,6 +117,7 @@ public class RaceProposalService {
         if (mine.stream().anyMatch(e -> CompetitionEntry.COMPLAINT_PENDING.equals(e.getComplaintStatus()))) {
             throw new IllegalArgumentException("Bạn đang có khiếu nại chờ Quản lý CLB xử lý cho giải này, chưa thể đề xuất mới.");
         }
+        // BR_F5_01: Kiểm tra điều kiện ngựa trước khi tạo đề xuất và trả các lý do bị loại.
         HorseEligibilityDTO ev = eligibility.evaluate(horse, c);
         if (!ev.getEligible()) {
             throw new IllegalArgumentException("Ngựa " + horse.getHorseName() + " không đủ điều kiện thi giải " + c.getCompetitionName() + ": "
@@ -142,6 +144,7 @@ public class RaceProposalService {
         if (!queueAhead && slots.holding(c.getCompetitionId()) < c.getSlots()) {
             slots.hold(entry, now);
         } else {
+            // BR_F5_06: Cấp suất theo thứ tự hàng chờ khi còn chỗ.
             slots.promoteWaitlist(c, now);
         }
         notifier.audit("CREATE_RACE_PROPOSAL", null, entry, entry.getStatus().equals(CompetitionEntry.WAITLISTED) ? "vào hàng chờ" : "giữ chỗ");
@@ -193,6 +196,7 @@ public class RaceProposalService {
         Optional<Horse> selectedHorse = horseId == null ? Optional.empty() : horseRepository.findByIdForUpdate(horseId);
         ExternalCompetition c = lockCompetitionForEntry(id);
         CompetitionEntry e = findEntry(id);
+        // BR_F5_09: Chỉ chủ đề xuất được giữ, đổi hoặc hủy ngựa trong hạn xem xét.
         requireOwner(e, owner);
         LocalDateTime now = LocalDateTime.now();
         requireOwnerReviewOpen(e, now);
@@ -210,6 +214,7 @@ public class RaceProposalService {
         if (action == OwnerRaceDecisionDTO.Action.CHANGE) {
             return mapper.toDto(replaceHorse(e, horse, owner, c, now));
         }
+        // BR_F5_09: Kiểm tra lại ngựa được giữ trước khi chuyển sang khám.
         List<String> fail = eligibility.failures(horse, c);
         if (!fail.isEmpty()) {
             throw new IllegalArgumentException("Ngựa hiện không đủ điều kiện: " + String.join("; ", fail));
@@ -229,6 +234,7 @@ public class RaceProposalService {
     }
 
     private CompetitionEntry replaceHorse(CompetitionEntry e, Horse horse, User owner, ExternalCompetition c, LocalDateTime now) {
+        // BR_F5_09: Đổi ngựa phải đủ điều kiện, đóng đề xuất cũ và liên kết đề xuất mới.
         HorseEligibilityDTO evaluation = eligibility.evaluate(horse, c);
         if (!evaluation.getEligible()) {
             throw new IllegalArgumentException("Ngựa thay thế không đủ điều kiện: " + String.join("; ", evaluation.getReasons()));
@@ -301,6 +307,7 @@ public class RaceProposalService {
             e.setTrainerReasonCode(code);
             String reason = "HLV " + trainer.getFullName() + " từ chối: " + RaceNotifier.REJECT_REASONS.get(code)
                     + (e.getTrainerNote() != null ? " - " + e.getTrainerNote() : "");
+            // BR_F5_08: HLV từ chối thì chủ ngựa có tối đa 2 ngày để quyết định lại.
             e.setStatus(CompetitionEntry.OWNER_REVIEW);
             e.setStageDeadline(RaceSlotAllocator.deadline(c, now, OWNER_REVIEW_DAYS));
             e.setDeadlineReminded(false);
@@ -339,6 +346,7 @@ public class RaceProposalService {
         ExternalCompetition c = competitionRepository.findByIdForUpdate(e.getCompetition().getCompetitionId()).orElse(e.getCompetition());
         if (!Boolean.TRUE.equals(e.getVetPassed())) {
             String why = "Bác sĩ " + e.getVet().getFullName() + " kết luận khám không đạt" + (e.getVetNote() != null ? ": " + e.getVetNote() : "");
+            // BR_F5_04: Trượt khám thì đóng đề xuất và trả suất.
             slots.close(e, CompetitionEntry.VET_FAILED, why, "PRERACE_EXAM_FAIL", now);
             // HLV phụ trách (người đã xác nhận đề xuất) cần biết để điều chỉnh giáo án / báo bác sĩ khóa tập nếu cần
             var trainer = e.getHorse().getAssignedTrainer() != null ? e.getHorse().getAssignedTrainer() : e.getTrainer();
@@ -354,6 +362,7 @@ public class RaceProposalService {
             return;
         }
         BigDecimal fee = e.getEntryFeeCharged() == null ? BigDecimal.ZERO : e.getEntryFeeCharged();
+        // BR_F5_04: Qua khám thì đăng ký ngay nếu miễn phí, có phí thì lập hóa đơn và chờ thanh toán.
         if (fee.signum() <= 0) {
             register(e, now, "Khám đạt, giải không thu lệ phí");
             notifier.audit("PRERACE_EXAM_PASS", CompetitionEntry.WAITING_VET_EXAM, e, "không thu lệ phí -> REGISTERED");
@@ -375,6 +384,7 @@ public class RaceProposalService {
 
     @Transactional
     public void onInvoicePaid(Invoice invoice) {
+        // BR_F5_04: Xử lý đăng ký dự giải sau khi hóa đơn phí tham dự được thanh toán.
         CompetitionEntry e = entryRepository.findFirstByInvoice_InvoiceId(invoice.getInvoiceId()).orElse(null);
         if (e == null) {
             return;
@@ -421,6 +431,7 @@ public class RaceProposalService {
 
     @Transactional
     public RaceProposalDTO complaintDecision(Integer id, ComplaintDecisionDTO request) {
+        // BR_F5_08: Quản lý CLB xử lý khiếu nại về quyết định từ chối của HLV.
         User manager = currentUser();
         ExternalCompetition c = lockCompetitionForEntry(id);
         CompetitionEntry e = findEntry(id);
@@ -581,6 +592,7 @@ public class RaceProposalService {
 
     // Chủ ngựa / ngựa không có đề xuất còn hiệu lực khác trong cùng giải (trước khi khôi phục / khiếu nại)
     private void requireNoOtherActive(CompetitionEntry e) {
+        // BR_F5_11: Khi xét lại đề xuất, chặn trùng chủ hoặc ngựa đang có suất hay đang chờ.
         Integer cid = e.getCompetition().getCompetitionId();
         for (CompetitionEntry o : entryRepository.findByCompetition_CompetitionIdAndStatusInOrderByProposedAtAscEntryIdAsc(cid, CompetitionEntry.ACTIVE)) {
             if (o.getEntryId().equals(e.getEntryId())) continue;

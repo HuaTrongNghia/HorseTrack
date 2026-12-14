@@ -79,6 +79,7 @@ public class StockLedgerService {
     /** Xuất kho (ISSUE) hoặc hủy hàng (DISPOSE). Không được xuất phần đang giữ cho phác đồ. */
     public StockTransaction issue(Integer itemId, double quantity, String lotNo, String txType,
                                   String refType, Integer refId, String note) {
+        // BR_F4_05: Không xuất vượt lượng khả dụng sau khi trừ phần đã giữ.
         if (quantity <= 0) {
             throw new IllegalArgumentException("Số lượng xuất phải lớn hơn 0.");
         }
@@ -157,6 +158,7 @@ public class StockLedgerService {
 
     /** Giữ hàng cho phác đồ: tăng held_stock, tồn kho đang có không đổi. */
     public StockTransaction hold(Integer itemId, double quantity, String refType, Integer refId, String note) {
+        // BR_F3_04: Giữ riêng lượng thuốc đã phân bổ để tránh xuất cho nhu cầu khác.
         if (quantity <= 0) {
             throw new IllegalArgumentException("Số lượng giữ phải lớn hơn 0.");
         }

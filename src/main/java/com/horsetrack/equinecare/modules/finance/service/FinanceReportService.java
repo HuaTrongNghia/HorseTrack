@@ -55,6 +55,7 @@ public class FinanceReportService {
         LocalDateTime end = to.atEndOfMonth().plusDays(1).atStartOfDay().minusNanos(1);
 
         List<Invoice> billed = invoiceRepository.findBilledBetween(from.toString(), to.toString());
+        // BR_FN_07: Dùng giao dịch đã xác minh để tính khoản thu theo tháng và tỷ lệ thu.
         List<PaymentTransaction> verified = transactionRepository.findByPaymentStatusAndVerifiedAtBetween(PaymentTransaction.VERIFIED, start, end);
         Map<String, BigDecimal> purchaseByMonth = purchaseCostByMonth(start, end);
 

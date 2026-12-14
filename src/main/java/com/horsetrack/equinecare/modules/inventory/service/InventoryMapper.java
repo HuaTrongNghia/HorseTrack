@@ -90,6 +90,7 @@ public final class InventoryMapper {
 
     /** Câu cảnh báo BR_08 khi khả dụng thấp hơn mức an toàn; null nếu vẫn an toàn. */
     public static String lowStockWarning(InventoryItem item) {
+        // BR_F4_06: Cảnh báo khi tồn thực trừ lượng đang giữ thấp hơn mức an toàn.
         double available = StockLedgerService.round2(item.getAvailableStock());
         double safety = item.getMinSafetyStock() != null ? item.getMinSafetyStock() : 0;
         if (available >= safety) {

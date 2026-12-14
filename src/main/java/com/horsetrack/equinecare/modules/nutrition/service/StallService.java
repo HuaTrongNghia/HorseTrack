@@ -9,6 +9,8 @@ public interface StallService {
 
     List<StallResponseDTO> getStallMap();
 
+    void deleteStall(String id);
+
     /** Groom (chuồng trong khu mình) hoặc Club Manager đổi trạng thái chuồng */
     StallResponseDTO updateCleanStatus(Integer stallId, com.horsetrack.equinecare.modules.nutrition.dto.StallCleanStatusDTO request);
 

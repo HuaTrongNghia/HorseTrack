@@ -93,6 +93,7 @@ public class SupplyRequestController {
         return ResponseEntity.ok(ApiResponse.ok("Đã chuyển yêu cầu sang chờ hàng", supplyRequestService.markWaitingRestock(requisitionId)));
     }
 
+    // BR_F4_05: Quản lý kho từ chối yêu cầu vật tư phải nêu lý do.
     @PutMapping("/inventory/supply-requests/{requisitionId}/reject")
     @PreAuthorize("hasAuthority('Warehouse Manager')")
     @Operation(summary = "Từ chối yêu cầu vật tư", description = "Bắt buộc lý do.")

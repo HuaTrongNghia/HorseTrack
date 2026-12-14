@@ -58,6 +58,7 @@ public class RefundService {
         }
         BigDecimal amount = paidAmount(invoice);
         String why = StringUtils.hasText(reason) ? truncate(reason.trim(), 500) : "Hoàn tiền hóa đơn " + invoice.getInvoiceCode();
+        // BR_FN_08: Đánh dấu hóa đơn chờ hoàn tiền.
         invoice.setPaymentStatus(Invoice.REFUND_PENDING);
         invoiceRepository.save(invoice);
         InvoiceRefund refund = refundRepository.save(InvoiceRefund.builder()
@@ -117,6 +118,7 @@ public class RefundService {
         refund.setConfirmedAt(LocalDateTime.now());
         refundRepository.save(refund);
         Invoice invoice = refund.getInvoice();
+        // BR_FN_08: Xác nhận đã hoàn tiền rồi thông báo cho chủ ngựa.
         invoice.setPaymentStatus(Invoice.REFUNDED);
         invoiceRepository.save(invoice);
         auditTrail.record("REFUND_CONFIRMED", "Invoices", "payment_status=REFUND_PENDING",

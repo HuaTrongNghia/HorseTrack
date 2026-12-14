@@ -64,6 +64,7 @@ public class HeartRateSimulationService {
         HeartRateRange range = readingView.heartRateRange(session);
         BigDecimal maxSpeed = readingView.maxSpeedKmh(session);
         // A paused horse is stationary even if the client keeps sending the previous running speed.
+        // BR_F2.2_02: Khi tạm dừng vẫn ghi số đo, tốc độ bằng 0 và không cộng quãng đường.
         BigDecimal speed = running ? request.getSpeedKmh() : BigDecimal.ZERO;
         List<String> codes = new ArrayList<>();
         List<String> over = new ArrayList<>();
@@ -95,8 +96,10 @@ public class HeartRateSimulationService {
                 .minHeartRate(range.min()).maxHeartRate(range.max())
                 .alertReasonCodes(String.join(",", codes)).thresholdExceeded(exceeded).simulated(true).build());
 
+        // BR_F2.2_11: Trong mô phỏng, số đo an toàn đặt lại bộ đếm bất thường liên tiếp.
         int count = exceeded ? count(session) + 1 : 0;
         session.setConsecutiveExceedCount(count);
+        // BR_F2.2_02: Mỗi 5 số đo bất thường liên tiếp tạo cảnh báo và tạm dừng phiên đang chạy.
         if (count > 0 && count % SimulationRules.ALERT_EVERY == 0) {
             String reason = String.join(", ", over) + " " + count + " lần liên tiếp (mô phỏng).";
             alertRepository.save(TrainingAlert.builder()
@@ -185,6 +188,7 @@ public class HeartRateSimulationService {
     }
 
     public int acknowledge(TrainingSession session, User trainer) {
+        // BR_F2.2_12: Ghi người và giờ xác nhận cảnh báo chưa xem, giữ nguyên trạng thái phiên.
         List<TrainingAlert> unseen = alertRepository.findBySession_SessionIdOrderByAlertIdAsc(session.getSessionId()).stream()
                 .filter(a -> TrainingAlert.UNSEEN.equals(a.getStatus())).toList();
         if (unseen.isEmpty()) throw new IllegalArgumentException("Không có cảnh báo mới cần xác nhận.");
@@ -204,6 +208,7 @@ public class HeartRateSimulationService {
     public void settleForTrainerDecision(TrainingSession session) {
         if (!SimulationRules.isSimulated(session)) return;
         List<TrainingAlert> alerts = alertRepository.findBySession_SessionIdOrderByAlertIdAsc(session.getSessionId());
+        // BR_F2.2_12: HLV phải xác nhận hết cảnh báo chưa xem trước khi quyết định.
         if (alerts.stream().anyMatch(a -> TrainingAlert.UNSEEN.equals(a.getStatus()))) {
             throw new ConflictException("Hãy xác nhận đã nhận cảnh báo trước khi quyết định.");
         }
@@ -225,6 +230,7 @@ public class HeartRateSimulationService {
     }
 
     public static void validateTrainerReason(TrainingSession session, String reason) {
+        // BR_F2.2_02: Lý do điều chỉnh phiên mô phỏng phải có ít nhất 5 ký tự.
         if (!SimulationRules.isSimulated(session)) return;
         int length = reason == null ? 0 : reason.trim().length();
         if (length < 5 || length > 500) throw new IllegalArgumentException("Lý do từ 5 đến 500 ký tự.");

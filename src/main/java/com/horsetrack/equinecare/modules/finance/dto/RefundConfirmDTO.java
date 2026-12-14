@@ -12,6 +12,7 @@ import java.time.LocalDate;
 @Data
 public class RefundConfirmDTO {
 
+    // BR_FN_08: Phải có mã giao dịch ngân hàng và ngày hoàn tiền không ở tương lai.
     @NotBlank(message = "Mã giao dịch chuyển tiền là bắt buộc")
     @Size(max = 100, message = "Mã giao dịch tối đa 100 ký tự")
     private String transactionRef;

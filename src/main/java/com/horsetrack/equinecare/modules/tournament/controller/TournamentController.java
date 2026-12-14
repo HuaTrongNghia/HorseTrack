@@ -67,6 +67,7 @@ public class TournamentController {
         return ResponseEntity.ok(ApiResponse.ok("Đã kết thúc giải", tournamentService.finish(id)));
     }
 
+    // BR_F5_05: Chỉ Quản lý CLB được nhập kết quả chính thức.
     @PutMapping("/{id}/results")
     @PreAuthorize("hasAuthority('Club Manager')")
     @Operation(summary = "Nhập kết quả giải", description = "Nhập được bất cứ lúc nào khi giải đang công bố, kể cả trước ngày thi (để test). Lần nhập đầu tự kết thúc giải như PUT /finish (đề xuất chưa hoàn tất → NO_SLOT). Chỉ cho đề xuất REGISTERED. Tự tính tiền thưởng theo bảng thưởng, cập nhật thành tích ngựa, báo chủ ngựa. Mọi đề xuất đã có kết quả thì giải chuyển FINISHED.")

@@ -48,6 +48,7 @@ public class OverdueInvoiceScheduler {
     public int run(LocalDate today) {
         List<Invoice> newlyOverdue = invoiceRepository.findByPaymentStatusAndDueDateBefore(Invoice.UNPAID, today);
         for (Invoice i : newlyOverdue) {
+            // BR_FN_02: Chuyển hóa đơn quá hạn và thông báo phí trễ cho chủ ngựa.
             i.setPaymentStatus(Invoice.OVERDUE);
             invoiceRepository.save(i);
             invoiceService.notify(i.getOwner(), "[HorseTrack] Hóa đơn " + i.getInvoiceCode() + " đã quá hạn",
@@ -59,6 +60,7 @@ public class OverdueInvoiceScheduler {
 
         List<Invoice> open = invoiceRepository.findByPaymentStatusInOrderByDueDateAsc(Invoice.OPEN_STATUSES);
         for (Invoice i : open) {
+            // BR_FN_03: Mặc định nhắc chủ sau 20 ngày và báo quản lý các khoản đủ điều kiện đình chỉ.
             if (billingPolicy.nominalDaysSinceIssue(i, today) == billingPolicy.getWarningDays()) {
                 invoiceService.notify(i.getOwner(), "[HorseTrack] Cảnh báo: sắp đình chỉ dịch vụ",
                         "<p>Hóa đơn <b>" + i.getInvoiceCode() + "</b> đã " + billingPolicy.getWarningDays() + " ngày chưa thanh toán. "

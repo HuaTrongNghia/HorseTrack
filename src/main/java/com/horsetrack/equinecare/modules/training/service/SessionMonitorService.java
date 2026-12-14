@@ -216,6 +216,7 @@ public class SessionMonitorService {
             var savedReadings = readingRepository.findBySession_SessionIdInOrderByRecordedAtAscReadingIdAsc(List.of(sessionId));
             SessionDistanceTracking.adjustDistance(session, savedReadings, BigDecimal.valueOf(request.getDistanceM()));
         }
+        // BR_F2.2_02: Áp dụng điều chỉnh của HLV để tiếp tục phiên đang tạm dừng.
         applyPhaseAdjustment(session, request);
         if (request.getTargetSpeedKmh() != null) session.setTargetSpeedKmh(request.getTargetSpeedKmh());
 
@@ -388,6 +389,7 @@ public class SessionMonitorService {
     }
 
     private static void checkAssignedGroom(TrainingSession session, User user) {
+        // BR_GEN_06: Chỉ nhân viên được giao phiên mới được thao tác với tư cách người chăm ngựa.
         if (session.getAssignedTo() == null || !session.getAssignedTo().getUserId().equals(user.getUserId())) {
             throw new AccessDeniedException("Bạn không được phân công buổi tập này");
         }
@@ -399,6 +401,7 @@ public class SessionMonitorService {
         if (horse == null) {
             return;
         }
+        // BR_F2.2_07: Chặn bắt đầu buổi mới khi ca khám từ lần dừng tập còn mở.
         vetCaseRepository.findOpenSessionStops(horse.getHorseId()).stream().findFirst()
                 .ifPresent(c -> {
                     throw new IllegalArgumentException("Ngựa " + horse.getHorseName() + " đang chờ bác sĩ khám (ca "
@@ -407,6 +410,7 @@ public class SessionMonitorService {
     }
 
     private static void checkNotLocked(TrainingSession session, String action) {
+        // BR_F2.2_01: Không cho bắt đầu hoặc tiếp tục buổi tập khi ngựa bị khóa y tế.
         Horse horse = session.getTrainingPlan() != null ? session.getTrainingPlan().getHorse() : null;
         if (horse != null && Boolean.TRUE.equals(horse.getIsLocked())) {
             throw new IllegalArgumentException("Ngựa " + horse.getHorseName() + " đang bị khóa huấn luyện (VetLock), không thể " + action + ".");

@@ -53,10 +53,12 @@ public class HorseEligibilityService {
     /** Chỉ lọc điều kiện (không tính phong độ) */
     @Transactional(readOnly = true)
     public HorseEligibilityDTO checks(Horse h, ExternalCompetition c) {
+        // BR_F5_01: Đánh giá từng điều kiện dự giải và lưu lý do không đạt theo ngày thi đấu.
         List<HorseEligibilityDTO.Check> checks = new ArrayList<>();
         LocalDate raceDate = c.getStartDate();
         Integer age = h.getDob() != null ? Period.between(h.getDob(), raceDate).getYears() : null;
 
+        // BR_F5_07: Chỉ ngựa đã được duyệt và có chuồng mới qua bước sàng lọc.
         boolean approved = Horse.APPROVAL_APPROVED.equals(h.getApprovalStatus()) && h.getStall() != null;
         checks.add(check("APPROVED", "Hồ sơ đã duyệt", approved,
                 approved ? "Đã duyệt và có chuồng " + h.getStall().getStallCode() : "Hồ sơ ngựa chưa được duyệt / chưa được cấp chuồng"));
@@ -96,6 +98,7 @@ public class HorseEligibilityService {
                 protocol == null ? "Không có phác đồ điều trị đang mở" : "Đang có phác đồ điều trị " + protocol));
 
         // Đã khám tiền thi đấu không đạt cho chính giải này: không được đề xuất lại ngựa này (đề xuất ngựa khác thì được)
+        // BR_F5_04: Ngựa trượt khám không được đề xuất lại cho cùng giải.
         entryRepository.findFirstByHorse_HorseIdAndCompetition_CompetitionIdAndStatus(h.getHorseId(), c.getCompetitionId(), CompetitionEntry.VET_FAILED)
                 .ifPresent(f -> checks.add(check("NOT_VET_FAILED", "Chưa khám không đạt cho giải này", false,
                         "Ngựa đã khám tiền thi đấu không đạt cho giải này (đề xuất " + RaceNotifier.code(f) + "), không được đề xuất lại")));

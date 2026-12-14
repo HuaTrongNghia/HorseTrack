@@ -40,6 +40,7 @@ public class BillingPolicy {
 
     /** Hạn thanh toán: ngày phát hành là ngày thứ nhất của kỳ hạn (1 → 10) */
     public LocalDate dueDate(LocalDate issueDate) {
+        // BR_FN_01: Hóa đơn tháng phát hành ngày 1 có hạn mặc định ngày 10.
         return issueDate.plusDays(paymentTermDays - 1L);
     }
 
@@ -57,6 +58,7 @@ public class BillingPolicy {
     }
 
     public BigDecimal lateFee(Invoice invoice, LocalDate today) {
+        // BR_FN_02: Phí trễ hạn mặc định bằng tiền gốc nhân 1% nhân số ngày quá hạn.
         long days = daysOverdue(invoice, today);
         if (days == 0) {
             return BigDecimal.ZERO;
@@ -73,10 +75,12 @@ public class BillingPolicy {
     }
 
     public boolean suspensionEligible(Invoice invoice, LocalDate today) {
+        // BR_FN_03: Hóa đơn còn mở từ ngày thứ 25 theo mốc phát hành quy ước đủ điều kiện đình chỉ.
         return invoice.isOpen() && nominalDaysSinceIssue(invoice, today) >= suspensionDays;
     }
 
     public boolean terminationDue(Invoice invoice, LocalDate today) {
+        // BR_FN_05: Quá hạn trên 60 ngày thì đánh dấu đến hạn chấm dứt hợp đồng, chưa tự chấm dứt ở đây.
         return daysOverdue(invoice, today) > terminationDays;
     }
 

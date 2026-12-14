@@ -17,6 +17,8 @@ import java.util.Optional;
 @Repository
 public interface CareTaskRepository extends JpaRepository<CareTask, Integer> {
 
+    boolean existsByStall_StallIdAndStatusIn(Integer stallId, List<String> statuses);
+
     @Query("SELECT t.horse.horseId FROM CareTask t WHERE t.taskId = :id")
     Optional<Integer> findHorseIdByTaskId(@Param("id") Integer id);
 

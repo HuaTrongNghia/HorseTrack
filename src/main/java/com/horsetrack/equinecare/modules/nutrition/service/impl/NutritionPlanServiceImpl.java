@@ -252,6 +252,7 @@ public class NutritionPlanServiceImpl implements NutritionPlanService {
     }
 
     private static void validateDates(NutritionPlanCreateRequestDTO request) {
+        // BR_F4_02: Ngày kết thúc khẩu phần không được trước ngày bắt đầu.
         if (request.getEndDate().isBefore(request.getStartDate())) {
             throw new IllegalArgumentException("Ngày kết thúc (endDate) không được nhỏ hơn ngày bắt đầu (startDate).");
         }

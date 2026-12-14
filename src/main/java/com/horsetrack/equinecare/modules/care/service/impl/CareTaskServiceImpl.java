@@ -119,6 +119,7 @@ public class CareTaskServiceImpl implements CareTaskService {
 
     private CareTaskDTO mapToDTO(CareTask task) {
         Horse horse = task.getHorse();
+        // BR_F4_14: Trả lý do chặn hoàn tất việc dọn khi nhân viên đang phụ trách phiên tập.
         boolean trainingBlocksCleaning = OPEN_STATUSES.contains(task.getStatus())
                 && "CLEAN".equalsIgnoreCase(task.getTaskType())
                 && scheduleGuard.isGroomTraining(task.getGroom() != null ? task.getGroom().getUserId() : null);
@@ -166,6 +167,7 @@ public class CareTaskServiceImpl implements CareTaskService {
         List<CareTask> tasks = new java.util.ArrayList<>(careTaskRepository
                 .findByGroom_UserIdAndTaskDateOrderByScheduledTimeAsc(user.getUserId(), day));
         if (day.equals(LocalDate.now())) {
+            // BR_F4_12: Đưa việc dọn chuồng trống chưa xong từ ngày trước vào danh sách hôm nay.
             tasks.addAll(careTaskRepository.findUnfinishedStallCleaningBefore(user.getUserId(), day));
         }
         return tasks.stream().map(this::mapToDTO).collect(Collectors.toList());
@@ -222,6 +224,7 @@ public class CareTaskServiceImpl implements CareTaskService {
             throw new IllegalArgumentException("Công việc này đã được đánh dấu hoàn thành trước đó");
         }
         if ("CLEAN".equalsIgnoreCase(task.getTaskType())) {
+            // BR_F4_14: Chặn xác nhận dọn xong khi đang tập hoặc đang chờ HLV quyết định.
             scheduleGuard.assertGroomCanClean(user.getUserId());
         }
         // Bữa ăn theo thực đơn trễ quá hạn: không xác nhận nữa, hệ thống tự hủy và trả thức ăn về kho
@@ -264,6 +267,7 @@ public class CareTaskServiceImpl implements CareTaskService {
         }
         // Dọn chuồng xong: chuồng của việc (hoặc chuồng hiện tại của ngựa) chuyển CLEAN
         if ("CLEAN".equalsIgnoreCase(task.getTaskType())) {
+            // BR_F4_13: Hoàn tất việc dọn sẽ cập nhật trạng thái chuồng tương ứng.
             stallService.markCleanedByTask(task.getStall() != null ? task.getStall() : task.getHorse() != null ? task.getHorse().getStall() : null,
                     "việc dọn chuồng #" + task.getTaskId());
         }
@@ -294,6 +298,7 @@ public class CareTaskServiceImpl implements CareTaskService {
         if (Boolean.FALSE.equals(groom.getIsActive())) {
             throw new IllegalArgumentException("Tài khoản Groom này đã bị vô hiệu hóa.");
         }
+        // BR_F4_03: Nhân viên nhận việc phải hoạt động, đã xác nhận và phụ trách đúng khu.
         com.horsetrack.equinecare.modules.auth.service.StaffAccountService.requireConfirmed(groom, "giao việc chăm sóc");
 
         // F4-03 (BR35): Groom chỉ chăm sóc ngựa thuộc khu chuồng mình phụ trách

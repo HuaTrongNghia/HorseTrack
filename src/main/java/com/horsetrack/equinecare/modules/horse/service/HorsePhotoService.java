@@ -33,6 +33,7 @@ public class HorsePhotoService {
     public PhotoInfo upload(Integer horseId, MultipartFile file) {
         Horse horse = findHorse(horseId);
         var user = scope.currentUser();
+        // BR_F1_09: Chỉ chủ ngựa hoặc Quản lý CLB được thay ảnh, tối đa 2 MiB.
         boolean manager = "Club Manager".equals(user.getRoleName());
         if (!manager && !("Horse Owner".equals(user.getRoleName()) && horse.getOwner().getUserId().equals(user.getUserId()))) {
             throw new AccessDeniedException("Chỉ chủ ngựa hoặc Quản lý CLB được cập nhật ảnh ngựa.");
@@ -83,6 +84,7 @@ public class HorsePhotoService {
             if (!readers.hasNext()) throw new IllegalArgumentException("Ảnh ngựa phải là ảnh JPG hoặc PNG hợp lệ.");
             var reader = readers.next();
             try {
+                // BR_F1_09: Chỉ nhận JPG hoặc PNG, mỗi chiều tối đa 4096 pixel.
                 String format = reader.getFormatName().toLowerCase(Locale.ROOT);
                 if (!format.equals("png") && !format.equals("jpeg")) {
                     throw new IllegalArgumentException("Chỉ nhận ảnh JPG hoặc PNG.");

@@ -87,6 +87,7 @@ public class MedicalService {
 
     private void checkReportAccess(Horse horse, User reporter) {
         horseAccessGuard.checkAssigned(horse);
+        // BR_F3_01: Nhân viên chỉ được báo sự cố cho ngựa trong khu phụ trách.
         if ("Groom".equals(reporter.getRoleName())) {
             String horseZone = horse.getStall() != null ? horse.getStall().getBarnZone() : null;
             String groomZone = groomProfileRepository.findById(reporter.getUserId()).map(GroomProfile::getAssignedBarnZone).orElse(null);
@@ -107,6 +108,7 @@ public class MedicalService {
         Horse horse = horseRepository.findByIdForUpdate(dto.getHorseId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ngựa với ID: " + dto.getHorseId()));
 
+        // BR_F1_08: SRS cấm khóa ngựa chưa duyệt. Đường khóa này chưa kiểm tra trạng thái duyệt.
         if (Boolean.TRUE.equals(horse.getIsLocked())) {
             throw new com.horsetrack.equinecare.common.exception.ConflictException("Ngựa này hiện đang bị khóa y tế rồi!");
         }
@@ -147,6 +149,7 @@ public class MedicalService {
     @Transactional(readOnly = true)
     public List<MedicalCaseDTO> getInboxCases(String status) {
         String st = StringUtils.hasText(status) && !"ALL".equalsIgnoreCase(status.trim()) ? status.trim().toUpperCase() : null;
+        // BR_F3_01: Người báo chỉ xem ca của mình, bác sĩ xem hộp thư chung.
         Integer reportedById = isCurrentUserVeterinarian() ? null : currentUser().getUserId();
         return vetCaseRepository.search(st, reportedById).stream().map(this::toCaseDTO).collect(Collectors.toList());
     }
@@ -163,6 +166,7 @@ public class MedicalService {
         com.horsetrack.equinecare.modules.training.entity.TrainingSession overdueSession = null;
         if (isGroom) {
             var session = currentSession(horse.getHorseId());
+            // BR_F3_01: Trong phiên gửi HLV, ngoài phiên hoặc khi HLV quá hạn thì lập ca thú y.
             if (session != null && trainerOverdue(session)) {
                 overdueSession = session;
             } else if (session != null) {

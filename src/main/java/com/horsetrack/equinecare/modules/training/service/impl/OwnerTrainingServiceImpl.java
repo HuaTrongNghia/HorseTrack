@@ -67,6 +67,7 @@ public class OwnerTrainingServiceImpl implements OwnerTrainingService {
         Horse horse = horseRepository.findById(horseId)
                 .orElseThrow(() -> new RuntimeException("Horse not found"));
 
+        // BR_F2.2_05: Chủ ngựa chỉ được xem tiến độ và kết quả tập của ngựa mình.
         if (!horse.getOwner().getUserId().equals(user.getUserId())) {
             throw new AccessDeniedException("You do not have permission to view this horse's training progress");
         }

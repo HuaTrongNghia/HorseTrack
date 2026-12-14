@@ -71,6 +71,7 @@ public class InvoiceService {
     /** Hóa đơn của chủ ngựa đang đăng nhập; mặc định chỉ hóa đơn còn phải trả (SRS màn hình 14) */
     @Transactional(readOnly = true)
     public List<InvoiceDTO> getMyInvoices(boolean includeClosed) {
+        // BR_GEN_06: Lọc danh sách hóa đơn theo chủ ngựa đang đăng nhập.
         User owner = currentUser();
         List<Invoice> invoices = includeClosed
                 ? invoiceRepository.findByOwner_UserIdOrderByIssuedAtDesc(owner.getUserId())
@@ -88,6 +89,7 @@ public class InvoiceService {
     /** Lịch sử giao dịch đã kết thúc (thành công / thất bại) của chủ ngựa (SRS màn hình 17) */
     @Transactional(readOnly = true)
     public List<PaymentTransactionDTO> getMyPaymentHistory() {
+        // BR_GEN_06: Chỉ trả lịch sử giao dịch của chủ ngựa hiện tại.
         User owner = currentUser();
         return transactionRepository.findByInvoice_Owner_UserIdAndPaymentStatusInOrderByPaidAtDesc(owner.getUserId(),
                         List.of(PaymentTransaction.VERIFIED, PaymentTransaction.FAILED))
@@ -140,6 +142,7 @@ public class InvoiceService {
             throw new IllegalArgumentException("Dịch vụ của chủ ngựa này đang bị đình chỉ.");
         }
         LocalDate today = LocalDate.now();
+        // BR_FN_03: Kiểm tra nợ đủ điều kiện trước khi đình chỉ dịch vụ.
         boolean eligible = invoiceRepository.findByOwner_UserIdAndPaymentStatusInOrderByDueDateAsc(ownerId, Invoice.OPEN_STATUSES)
                 .stream().anyMatch(i -> billingPolicy.suspensionEligible(i, today));
         if (!eligible) {
@@ -166,6 +169,7 @@ public class InvoiceService {
     @Transactional
     public OwnerServiceDTO reactivateService(Integer ownerId) {
         HorseOwnerProfile profile = findProfile(ownerId);
+        // BR_FN_04: Quản lý chỉ kích hoạt lại khi hợp đồng đang chờ khôi phục sau thanh toán.
         if (!SERVICE_REACTIVATION_PENDING.equals(profile.getServiceStatus())) {
             throw new IllegalArgumentException("Chỉ kích hoạt lại được khi chủ ngựa đã thanh toán đủ và giao dịch đã được xác minh "
                     + "(trạng thái REACTIVATION_PENDING). Hiện tại: " + profile.getServiceStatus() + ".");
@@ -189,7 +193,7 @@ public class InvoiceService {
     /** Club Manager đặt phí lưu chuồng hằng tháng, dùng cho dòng BOARDING của hóa đơn */
     @Transactional
     public BigDecimal updateStallFee(Integer stallId, BigDecimal fee) {
-        Stall stall = stallRepository.findById(stallId)
+        Stall stall = stallRepository.findByIdForUpdate(stallId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy chuồng với ID: " + stallId));
         BigDecimal old = stall.getMonthlyBaseFee();
         stall.setMonthlyBaseFee(BillingPolicy.vnd(fee));
@@ -217,6 +221,7 @@ public class InvoiceService {
     /** Số tiền phải trả nếu thanh toán hôm nay = gốc + phí trễ hạn (+ phí kích hoạt lại) */
     BigDecimal amountDue(Invoice invoice, LocalDate today) {
         HorseOwnerProfile profile = ownerProfileRepository.findById(invoice.getOwner().getUserId()).orElse(null);
+        // BR_FN_04: Thu đủ tiền gốc, phí trễ và phí kích hoạt lại nếu áp dụng, mặc định 3 triệu đồng.
         return invoice.getFinalPayableAmount().add(billingPolicy.lateFee(invoice, today)).add(reactivationFee(invoice, profile));
     }
 

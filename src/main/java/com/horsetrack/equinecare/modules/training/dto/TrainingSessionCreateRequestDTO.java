@@ -17,6 +17,7 @@ import java.time.LocalDateTime;
 public class TrainingSessionCreateRequestDTO {
 
     @NotNull(message = "Ngày và giờ của buổi tập là bắt buộc")
+    // BR_F2.1_03: Không nhận ngày giờ tập trong quá khứ.
     @FutureOrPresent(message = "Ngày giờ buổi tập không được ở trong quá khứ")
     private LocalDateTime sessionDate;
 

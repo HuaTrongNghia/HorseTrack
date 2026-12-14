@@ -34,6 +34,7 @@ public class CareTaskCreateRequestDTO {
     private String title;
 
     @NotNull(message = "Ngày thực hiện (taskDate) là bắt buộc")
+    // BR_F4_03: Ngày giao việc chăm sóc không được trong quá khứ.
     @FutureOrPresent(message = "Ngày thực hiện không được ở trong quá khứ")
     private LocalDate taskDate;
 

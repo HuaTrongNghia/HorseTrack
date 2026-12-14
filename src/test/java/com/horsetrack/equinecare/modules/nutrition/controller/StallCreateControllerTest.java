@@ -38,7 +38,7 @@ class StallCreateControllerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"Groom", "Trainer", "Head Trainer", "Horse Owner", "Veterinarian"})
+    @ValueSource(strings = {"Groom", "Trainer", "Head Trainer", "Horse Owner", "Veterinarian", "Warehouse Manager"})
     void deniesOtherRoles(String role) {
         try (var context = new AnnotationConfigApplicationContext(MethodSecurityConfig.class)) {
             SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
@@ -46,17 +46,23 @@ class StallCreateControllerTest {
             assertThatThrownBy(() -> context.getBean(StallController.class)
                     .createStall(new StallCreateRequestDTO("A-05", "A", null)))
                     .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+            assertThatThrownBy(() -> context.getBean(StallController.class).deleteStall("9"))
+                    .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
             verifyNoInteractions(context.getBean(StallService.class));
         }
     }
 
     @Test
-    void permitsClubManagerThroughMethodSecurity() {
+    void permitsClubManagerThroughMethodSecurity() throws Exception {
         try (var context = new AnnotationConfigApplicationContext(MethodSecurityConfig.class)) {
             SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
                     "manager", null, List.of(new SimpleGrantedAuthority("Club Manager"))));
             context.getBean(StallController.class).createStall(new StallCreateRequestDTO("A-05", "A", null));
             verify(context.getBean(StallService.class)).createStall(any());
+            MockMvcBuilders.standaloneSetup(context.getBean(StallController.class)).build()
+                    .perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/v1/stalls/9"))
+                    .andExpect(status().isOk());
+            verify(context.getBean(StallService.class)).deleteStall("9");
         }
     }
 

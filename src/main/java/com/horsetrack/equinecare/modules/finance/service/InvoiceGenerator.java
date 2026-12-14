@@ -51,6 +51,7 @@ public class InvoiceGenerator {
     private final AppNotificationService appNotifications;
 
     /** Ngày 1 hằng tháng (00:30) phát hành hóa đơn cho kỳ tháng trước (BR_12) */
+    // BR_FN_01: Mặc định ngày 1 lập hóa đơn chi phí tháng trước cho từng ngựa.
     @Scheduled(cron = "${app.billing.generate-cron:0 30 0 1 * *}")
     @Transactional
     public void generateForPreviousMonth() {
@@ -75,6 +76,7 @@ public class InvoiceGenerator {
             if (horse.getStall() == null || horse.getOwner() == null) {
                 continue;
             }
+            // BR_FN_01: Bỏ qua kỳ đã lập hóa đơn hoặc không phát sinh chi phí.
             if (invoiceRepository.existsByHorse_HorseIdAndBillingMonthAndPaymentStatusNotAndInvoiceCodeStartingWith(horse.getHorseId(), billingMonth, Invoice.CANCELLED, "HD-")) {
                 existing++;
                 continue;
@@ -113,6 +115,7 @@ public class InvoiceGenerator {
     }
 
     private List<InvoiceLineItem> collectLines(Horse horse, YearMonth period) {
+        // BR_FN_01: Tổng hợp khoản thực tế theo kỳ, tách phí thi đấu và hóa đơn phác đồ.
         List<InvoiceLineItem> lines = new ArrayList<>();
         LocalDate from = period.atDay(1);
         LocalDate to = period.atEndOfMonth();

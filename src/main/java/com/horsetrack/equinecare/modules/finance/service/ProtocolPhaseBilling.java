@@ -132,6 +132,7 @@ public class ProtocolPhaseBilling {
                     .finalPayableAmount(total)
                     .paymentStatus(Invoice.UNPAID)
                     .issuedAt(LocalDateTime.now())
+                    // BR_F3_07: Hạn thanh toán hóa đơn thuốc là ngày bắt đầu giai đoạn.
                     .dueDate(phase.getStartDate())
                     .build();
             lines.forEach(l -> l.setInvoice(invoice));
@@ -325,6 +326,7 @@ public class ProtocolPhaseBilling {
      */
     @Transactional(readOnly = true)
     public Optional<ProtocolPhase> blockingPhase(TreatmentProtocol protocol, LocalDate today) {
+        // BR_F3_08: Ca cấp cứu vẫn có hóa đơn nhưng không bị chặn điều trị vì nợ.
         if (isEmergency(protocol)) {
             return Optional.empty();
         }
@@ -467,6 +469,7 @@ public class ProtocolPhaseBilling {
     /** Gọi khi một hóa đơn được thanh toán (giao dịch VNPay đã xác minh) */
     @Transactional
     public void onInvoicePaid(Invoice invoice) {
+        // BR_F3_07: Sau khi thanh toán, xét tiếp tục phác đồ đang chờ tiền.
         if (!Invoice.PAID.equals(invoice.getPaymentStatus()) || invoice.getInvoiceCode() == null) {
             return;
         }
@@ -521,6 +524,7 @@ public class ProtocolPhaseBilling {
      */
     @Transactional(readOnly = true)
     public void assertPhaseOrder(Invoice invoice) {
+        // BR_F3_10: Chặn thanh toán giai đoạn sau khi giai đoạn trước chưa hoàn tất.
         if (invoice.getInvoiceCode() == null || invoice.getInvoiceCode().contains(SUPPLEMENT_MARK)) {
             return;
         }
@@ -655,6 +659,7 @@ public class ProtocolPhaseBilling {
             if (!Invoice.PAID.equals(inv.getPaymentStatus())) {
                 continue;
             }
+            // BR_F3_09: Tạo yêu cầu hoàn tiền cho hóa đơn đã trả và thông báo chủ ngựa.
             var refund = refundService.request(inv, "Hủy phác đồ " + protocol.getProtocolCode() + ": " + reason);
             total = total.add(refund.getAmount());
             rows.append("<li>").append(inv.getInvoiceCode()).append(" — ").append(InvoiceGenerator.money(refund.getAmount())).append("</li>");

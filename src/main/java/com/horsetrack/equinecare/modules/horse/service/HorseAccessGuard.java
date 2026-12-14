@@ -39,6 +39,7 @@ public class HorseAccessGuard {
 
     /** Trainer gọi tới ngựa không được phân công cho mình thì 403. */
     public void checkAssigned(Horse horse) {
+        // BR_GEN_06: HLV chỉ được thao tác trên ngựa được phân công.
         Integer trainerId = trainerScopeId();
         if (trainerId == null || horse == null) {
             return;

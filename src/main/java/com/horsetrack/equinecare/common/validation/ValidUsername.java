@@ -22,6 +22,7 @@ import java.lang.annotation.Target;
 @Target({ElementType.FIELD, ElementType.PARAMETER})
 @Retention(RetentionPolicy.RUNTIME)
 @ReportAsSingleViolation
+// BR_GEN_01: Tên đăng nhập dài 4–30 ký tự, chỉ gồm chữ không dấu, số, dấu chấm và gạch dưới.
 @Pattern(regexp = "^\\s*$|^[A-Za-z0-9._]{4,30}$") // chuỗi rỗng/toàn khoảng trắng để @NotBlank báo
 public @interface ValidUsername {
 

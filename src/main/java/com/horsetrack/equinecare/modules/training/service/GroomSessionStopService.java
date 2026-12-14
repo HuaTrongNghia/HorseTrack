@@ -40,6 +40,7 @@ public class GroomSessionStopService {
                 .orElseThrow(() -> new AccessDeniedException("Không tìm thấy người dùng."));
         var session = sessions.findByIdForUpdate(sessionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiên tập #" + sessionId));
+        // BR_F2.2_08: Chỉ nhân viên được giao mới được dừng khi HLV quá hạn và còn cảnh báo chưa xác nhận.
         if (!"Groom".equals(user.getRoleName()) || session.getAssignedTo() == null
                 || !user.getUserId().equals(session.getAssignedTo().getUserId())) {
             throw new AccessDeniedException("Chỉ Mã phu được giao phiên mới được dừng phiên tập.");
@@ -71,6 +72,7 @@ public class GroomSessionStopService {
                 .severity(request.severity()).description(caseDescription).status("NEW").reportedAt(now).build());
         entityManager.refresh(vetCase);
         String code = vetCase.getCaseCode() != null ? vetCase.getCaseCode() : "#" + vetCase.getCaseId();
+        // BR_F2.2_08: Ghi nhận nhân viên dừng phiên, liên kết ca thú y và giải quyết các cảnh báo còn mở.
         session.setStatus(TrainingPlanActivator.SESSION_STOPPED);
         session.setStoppedBy("GROOM");
         session.setStopCaseCode(code);

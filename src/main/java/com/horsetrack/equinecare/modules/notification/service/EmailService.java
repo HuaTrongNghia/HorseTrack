@@ -91,6 +91,7 @@ public class EmailService {
     /** Gửi tài khoản nhân viên do Club Manager tạo: tên đăng nhập, email, mật khẩu và nút xác nhận tài khoản. */
     public CompletableFuture<Void> sendStaffAccount(String to, String fullName, String roleName, String username, String loginEmail, String rawPassword,
                                                     String confirmLink, long confirmTtlHours) {
+        // BR_GEN_04: Email kích hoạt hiện kèm mật khẩu tạm, trong khi SRS yêu cầu không gửi mật khẩu.
         String body = """
                 <p>Xin chào <b>%s</b>,</p>
                 <p>Quản lý CLB đã tạo tài khoản HorseTrack cho bạn với vai trò <b>%s</b>.</p>

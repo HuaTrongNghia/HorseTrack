@@ -42,6 +42,7 @@ public class MedicalController {
     }
 
     // API 2: Nút mở khóa khi ngựa đã khỏe lại (chỉ Bác sĩ thú y được xác nhận ngựa đủ điều kiện tập lại)
+    // BR_F3_02: Chỉ bác sĩ thú y được gọi API mở khóa huấn luyện.
     @PostMapping("/release-lock/{horseId}")
     @PreAuthorize("hasAuthority('Veterinarian')")
     @Operation(summary = "Mở khóa huấn luyện", description = "Chỉ bác sĩ, khi ngựa đủ điều kiện tập lại.")

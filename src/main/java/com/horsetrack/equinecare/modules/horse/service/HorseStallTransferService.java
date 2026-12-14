@@ -39,6 +39,7 @@ public class HorseStallTransferService {
     public HorseStallTransferResult transfer(Integer horseId, HorseStallTransferRequest request) {
         Horse horse = horses.findByIdForUpdate(horseId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ngựa #" + horseId));
+        // BR_F4_09: Chỉ chuyển ngựa đã duyệt và có chuồng sang chuồng khác.
         if (!Horse.APPROVAL_APPROVED.equals(horse.getApprovalStatus()) || horse.getStall() == null) {
             throw new IllegalArgumentException("Chỉ chuyển chuồng cho ngựa đã được duyệt và cấp chuồng.");
         }
@@ -53,6 +54,7 @@ public class HorseStallTransferService {
         Stall higher = lockStall(Math.max(oldId, newId));
         Stall source = lower.getStallId() == oldId ? lower : higher;
         Stall target = lower.getStallId() == newId ? lower : higher;
+        // BR_F4_07: Chuồng đích phải trống và sạch.
         if (stalls.existsByIdAndHorseIsNotNull(newId)) {
             throw new IllegalArgumentException("Chuồng đích đã có ngựa.");
         }
@@ -70,6 +72,7 @@ public class HorseStallTransferService {
         List<CareTask> openTasks = tasks.findOpenForUpdate(horseId);
         int transferredCount = 0;
         for (CareTask task : openTasks) {
+            // BR_F4_10: Chuyển việc chưa xong sang chuồng và nhân viên mới, trừ việc dọn chuồng.
             if ("CLEAN".equalsIgnoreCase(task.getTaskType())) {
                 task.setStatus("SKIPPED");
                 continue;
@@ -79,6 +82,7 @@ public class HorseStallTransferService {
             transferredCount++;
         }
         horse.setStall(target);
+        // BR_F4_11: Đánh dấu chuồng cũ cần dọn và giao việc theo chuồng cho nhân viên khu cũ.
         source.setCleanStatus("NEEDS_CLEANING");
         source.setUpdatedAt(LocalDateTime.now());
         // Một lần rời chuồng mới thay thế việc dọn còn sót từ lần trước.
@@ -125,6 +129,7 @@ public class HorseStallTransferService {
         if (eligible.isEmpty()) {
             throw new IllegalArgumentException("Khu chuồng đích chưa có Groom đang hoạt động và đã xác nhận tài khoản.");
         }
+        // BR_F4_10: Nếu khu đích có nhiều nhân viên đủ điều kiện, phải chọn người nhận.
         if (groomId == null) {
             if (eligible.size() == 1) {
                 return eligible.get(0).getUser();

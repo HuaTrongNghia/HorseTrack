@@ -17,6 +17,15 @@ public class StallController {
 
     private final StallService stallService;
 
+    @DeleteMapping("/{id}")
+    @org.springframework.security.access.prepost.PreAuthorize("hasAuthority('Club Manager')")
+    @Operation(summary = "Xóa chuồng trống", description = "Dùng ID hoặc mã chuồng không thuần số. Giữ lịch sử chăm sóc.")
+    public ResponseEntity<ApiResponse<Void>> deleteStall(@PathVariable String id) {
+        stallService.deleteStall(id);
+        return ResponseEntity.ok(ApiResponse.ok("Đã xóa chuồng thành công", null));
+    }
+
+    // BR_F4_08: Chỉ Quản lý CLB được tạo chuồng.
     @PostMapping
     @org.springframework.security.access.prepost.PreAuthorize("hasAuthority('Club Manager')")
     @Operation(summary = "Tạo chuồng", description = "Quản lý CLB tạo chuồng trống, trạng thái CLEAN, sức chứa 1 ngựa.")

@@ -36,6 +36,7 @@ public class TrainingPlanLifecycle {
 
     /** Giáo án ACTIVE không còn buổi chưa kết thúc và đã có buổi hoàn thành thì tự COMPLETED; chưa có buổi hoàn thành thì giữ ACTIVE để HLV thêm buổi hoặc hủy giáo án. */
     public void completeIfFinished(TrainingPlan plan) {
+        // BR_F2.2_06: Tự kết thúc giáo án đang chạy khi hết buổi mở và có buổi đã hoàn thành.
         if (plan == null || !TrainingPlanActivator.PLAN_ACTIVE.equalsIgnoreCase(plan.getStatus())) {
             return;
         }
@@ -50,6 +51,7 @@ public class TrainingPlanLifecycle {
     public String cancel(Integer planId, String reason) {
         TrainingPlan plan = findPlan(planId);
         horseAccessGuard.checkAssigned(plan.getHorse());
+        // BR_F2.1_08: Chỉ cho hủy giáo án đang chờ. Buổi CONFIRMED bên dưới chưa chặn hủy như SRS yêu cầu.
         if (!TrainingPlanActivator.PLAN_PENDING.equalsIgnoreCase(plan.getStatus())) {
             throw new IllegalArgumentException("Giáo án đã bắt đầu hoặc đang tạm dừng, HLV không được hủy. Chỉ hủy được giáo án chưa bắt đầu.");
         }
@@ -101,6 +103,7 @@ public class TrainingPlanLifecycle {
         if (plan.getEndDate() != null && plan.getEndDate().isBefore(LocalDate.now())) {
             throw new IllegalArgumentException("Giáo án đã quá ngày kết thúc " + plan.getEndDate() + ". Hãy hủy giáo án và lập giáo án mới.");
         }
+        // BR_F2.2_07: Kiểm tra buổi còn chờ xử lý trước khi cho chạy lại giáo án.
         checkNoBusySession(plan, "chạy lại");
 
         String before = plan.getPausedReason();

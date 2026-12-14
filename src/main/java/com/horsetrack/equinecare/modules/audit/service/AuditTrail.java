@@ -31,6 +31,7 @@ public class AuditTrail {
      * @param newValue    trạng thái / giá trị sau, kèm mã đối tượng và lý do
      */
     public void record(String actionType, String targetTable, String oldValue, String newValue) {
+        // BR_GEN_07: Ghi thao tác, người thực hiện, IP và giá trị trước/sau vào nhật ký.
         auditLogService.log(currentUserId(), actionType, targetTable, oldValue, newValue, currentIp());
     }
 

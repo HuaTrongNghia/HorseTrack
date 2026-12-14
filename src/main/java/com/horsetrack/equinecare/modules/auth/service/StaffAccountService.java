@@ -63,6 +63,7 @@ public class StaffAccountService {
 
     /** HLV / Groom phải xác nhận tài khoản qua email trước khi được phân công */
     public static void requireConfirmed(User staff, String action) {
+        // BR_GEN_09: Chặn phân công cho nhân viên chưa xác nhận tài khoản.
         if (staff != null && ASSIGNABLE_ROLES.contains(staff.getRoleName()) && staff.getEmailVerifiedAt() == null) {
             throw new IllegalArgumentException("Nhân viên " + staff.getFullName() + " chưa xác nhận tài khoản qua email, chưa thể " + action
                     + ". Nhờ nhân viên mở email và nhấn \"Xác nhận tài khoản\", hoặc gửi lại email xác nhận.");
@@ -174,6 +175,7 @@ public class StaffAccountService {
         if (user.getEmailVerifyExpiresAt() != null && user.getEmailVerifyExpiresAt().isBefore(LocalDateTime.now())) {
             throw new IllegalArgumentException("Liên kết xác nhận đã hết hạn. Nhờ Quản lý CLB gửi lại email xác nhận.");
         }
+        // BR_GEN_04: Ghi nhận kích hoạt và vô hiệu hóa liên kết sau một lần sử dụng.
         user.setEmailVerifiedAt(LocalDateTime.now());
         user.setEmailVerifyTokenHash(null);
         user.setEmailVerifyExpiresAt(null);

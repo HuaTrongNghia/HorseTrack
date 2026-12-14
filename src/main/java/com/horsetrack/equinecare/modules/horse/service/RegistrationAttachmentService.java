@@ -60,6 +60,7 @@ public class RegistrationAttachmentService {
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("Chưa chọn tệp.");
         }
+        // BR_F1_07: Nhận diện PDF, JPG, PNG từ nội dung. BE cho phép 10 MiB, SRS giới hạn 4 MB.
         if (file.getSize() > MAX_BYTES) {
             throw new IllegalArgumentException("Tệp tối đa 10 MB.");
         }

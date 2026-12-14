@@ -37,12 +37,14 @@ public class HorseDeletionService {
     @Transactional
     public HorseDeletionRequestDTO request(Integer horseId, String reason) {
         User owner = currentUser("Horse Owner");
+        // BR_F1_10: Chủ ngựa phải nêu lý do 5–1000 ký tự và chỉ được có một yêu cầu chờ duyệt mỗi ngựa.
         reason = validateReason(reason);
         Horse horse = lockHorse(horseId);
         if (!owner.getUserId().equals(horse.getOwner().getUserId()))
             throw new AccessDeniedException("Bạn chỉ được yêu cầu xóa ngựa của mình.");
         if (requests.existsByHorseIdAndStatus(horseId, "PENDING"))
             throw new IllegalArgumentException("Ngựa đã có yêu cầu xóa đang chờ duyệt.");
+        // BR_F1_11: Kiểm tra hoạt động và nghĩa vụ còn mở ngay khi yêu cầu xóa.
         guard.assertDeletable(horseId);
         HorseDeletionRequest row = requests.save(HorseDeletionRequest.builder().horseId(horseId)
                 .horseName(horse.getHorseName()).ownerId(owner.getUserId()).reason(reason)
@@ -71,6 +73,7 @@ public class HorseDeletionService {
     @Transactional
     public HorseDeletionRequestDTO decide(Integer requestId, boolean approve, String note) {
         User manager = currentUser("Club Manager");
+        // BR_F1_12: Quản lý CLB quyết định yêu cầu đang chờ và ghi chú 5–1000 ký tự.
         note = validateReason(note);
         // Read the immutable horse id first so every writer locks horse before request/stall.
         Integer horseId = requests.findHorseIdByRequestId(requestId)
@@ -83,9 +86,11 @@ public class HorseDeletionService {
         if (approve) {
             if (!row.getOwnerId().equals(horse.getOwner().getUserId()))
                 throw new IllegalArgumentException("Chủ ngựa đã thay đổi; cần yêu cầu xóa mới.");
+            // BR_F1_11: Kiểm tra lại điều kiện xóa tại thời điểm duyệt.
             guard.assertDeletable(horse.getHorseId());
             Map<Integer, User> affected = affectedStaff(horse);
             releaseStall(horse, affected);
+            // BR_F1_12: Giải phóng chuồng, xóa mềm và gỡ HLV để giữ lịch sử.
             horse.setDeletedAt(LocalDateTime.now());
             horse.setAssignedTrainer(null);
             notifications.pushAll(affected.values(), "HORSE_DELETED", "Ngựa " + horse.getHorseName() + " đã rời hệ thống",
@@ -125,6 +130,7 @@ public class HorseDeletionService {
         zoneGrooms.forEach(g -> affected.put(g.getUserId(), g));
         horse.setStall(null);
         stall.setHorse(null);
+        // BR_F4_11: Chuồng vừa trống cần dọn, tự giao việc và báo cho nhân viên trong khu.
         stall.setCleanStatus("NEEDS_CLEANING");
         LocalDateTime now = LocalDateTime.now();
         stall.setUpdatedAt(now);

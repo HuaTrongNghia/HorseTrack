@@ -22,6 +22,7 @@ import java.lang.annotation.Target;
 @Target({ElementType.FIELD, ElementType.PARAMETER})
 @Retention(RetentionPolicy.RUNTIME)
 @ReportAsSingleViolation
+// BR_GEN_02: Mật khẩu dài 8–64 ký tự, có chữ và số, không có khoảng trắng.
 @Pattern(regexp = "^\\s*$|^(?=.*\\p{L})(?=.*\\d)\\S{8,64}$") // chuỗi rỗng/toàn khoảng trắng để @NotBlank báo
 public @interface StrongPassword {
 

@@ -160,6 +160,7 @@ public class AuthServiceImpl implements AuthService {
         if (PHONE.matcher(username).matches()) {
             throw new IllegalArgumentException("Tên đăng nhập không được có dạng số điện thoại.");
         }
+        // BR_GEN_01: Kiểm tra trùng tên đăng nhập, email và số điện thoại của chủ ngựa.
         if (userRepository.existsByUsername(username)) {
             throw new IllegalArgumentException("Tên đăng nhập đã tồn tại.");
         }
@@ -193,6 +194,7 @@ public class AuthServiceImpl implements AuthService {
         if (PHONE.matcher(username).matches()) {
             throw new IllegalArgumentException("Tên đăng nhập không được có dạng số điện thoại.");
         }
+        // BR_GEN_01: Kiểm tra trùng thông tin tài khoản trước khi tạo nhân viên.
         if (userRepository.existsByUsername(username)) {
             throw new IllegalArgumentException("Tên đăng nhập đã tồn tại.");
         }
@@ -219,6 +221,7 @@ public class AuthServiceImpl implements AuthService {
 
         User savedUser = userRepository.save(newUser);
 
+        // BR_GEN_03: Tạo hồ sơ theo một vai trò nhân viên duy nhất, tách biệt với chủ ngựa.
         switch (request.getRoleName()) {
             case "Trainer":
                 TrainerProfile trainerProfile = TrainerProfile.builder()
@@ -288,6 +291,7 @@ public class AuthServiceImpl implements AuthService {
             throw new BadCredentialsException("Tên đăng nhập hoặc mật khẩu không chính xác");
         }
         // Nhân viên chưa nhấn "Xác nhận tài khoản" trong email
+        // BR_GEN_04: Chặn đăng nhập khi tài khoản chưa xác nhận email.
         if (user.getEmailVerifiedAt() == null) {
             throw new DisabledException("Tài khoản chưa được xác nhận. Hãy mở email từ HorseTrack và nhấn \"Xác nhận tài khoản\".");
         }

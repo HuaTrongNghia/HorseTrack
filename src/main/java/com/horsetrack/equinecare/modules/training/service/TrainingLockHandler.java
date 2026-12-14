@@ -54,6 +54,7 @@ public class TrainingLockHandler {
         // BR_03: khẩu phần của ngựa bị khóa do bác sĩ thú y đảm nhiệm
         nutritionLockHandler.onHorseLocked(horse);
 
+        // BR_F3_03: Khi khóa tập, hủy các buổi chưa thực hiện và tạm dừng giáo án đang chạy.
         List<TrainingSession> pending = sessionRepository.findPendingByHorse(horse.getHorseId());
         for (TrainingSession s : pending) {
             s.setStatus("CANCELLED");
@@ -92,6 +93,7 @@ public class TrainingLockHandler {
     public int onHorseUnlocked(Horse horse) {
         // BR_03: mở khóa thì khẩu phần y tế kết thúc, HLV lập lại khẩu phần thường
         nutritionLockHandler.onHorseUnlocked(horse);
+        // BR_F3_03: Sau mở khóa, trả giáo án tạm dừng về trạng thái chờ phân công lại.
         List<TrainingPlan> plans = planRepository.findByHorse_HorseIdAndStatus(horse.getHorseId(), "PAUSED");
         for (TrainingPlan p : plans) {
             p.setStatus(TrainingPlanActivator.PLAN_PENDING);

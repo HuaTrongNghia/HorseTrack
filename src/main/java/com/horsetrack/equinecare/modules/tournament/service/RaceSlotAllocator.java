@@ -59,6 +59,7 @@ public class RaceSlotAllocator {
 
     /** Hạn chặng = from + days, nhưng không vượt quá hạn đăng ký chung của giải */
     public static LocalDateTime deadline(ExternalCompetition c, LocalDateTime from, int days) {
+        // BR_F5_06: Hạn xử lý từng bước không được vượt hạn đăng ký giải.
         LocalDateTime d = from.plusDays(days);
         LocalDateTime close = c.registrationCloseAt();
         return d.isAfter(close) ? close : d;
@@ -134,6 +135,7 @@ public class RaceSlotAllocator {
                         + "</b> chuyển sang <b>" + esc(RaceNotifier.label(status)) + "</b>.</p><p>Lý do: " + esc(reason) + "</p>"
                         + (extraHtml == null ? "" : extraHtml) + again);
         if (wasHolding) {
+            // BR_F5_10: Khi đóng đề xuất, xét cấp suất vừa trống cho hàng chờ.
             promoteWaitlist(e.getCompetition(), now);
         }
     }
@@ -141,6 +143,7 @@ public class RaceSlotAllocator {
     /** Đôn hàng chờ cho đến khi đủ suất (chỉ khi giải đang công bố và chưa hết hạn đăng ký). Trả về số đề xuất được đôn. */
     @Transactional
     public int promoteWaitlist(ExternalCompetition competition, LocalDateTime now) {
+        // BR_F5_06: Khi còn hạn đăng ký và còn suất, ưu tiên đề xuất gửi trước.
         ExternalCompetition c = competitionRepository.findByIdForUpdate(competition.getCompetitionId()).orElse(competition);
         if (!ExternalCompetition.PUBLISHED.equals(c.getStatus()) || Boolean.TRUE.equals(c.getIsFinished()) || !now.isBefore(c.registrationCloseAt())) {
             return 0;

@@ -10,6 +10,7 @@ public final class SessionStartWindow {
     private SessionStartWindow() {}
 
     public static void assertCanStart(LocalDateTime scheduledAt, LocalDateTime now) {
+        // BR_F2.2_09: Chỉ bắt đầu đúng ngày được giao và sớm nhất 30 phút trước giờ hẹn.
         if (scheduledAt == null) {
             throw new IllegalArgumentException("Buổi tập chưa có ngày giờ bắt đầu hợp lệ.");
         }

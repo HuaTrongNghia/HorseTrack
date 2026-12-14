@@ -36,6 +36,7 @@ public final class SessionDistanceTracking {
                 : TrainingPlanPhases.phaseOn(plan, session.getSessionDate().toLocalDate());
         BigDecimal distance = phase.map(TrainingPlanPhase::getDistanceM)
                 .orElseThrow(() -> new IllegalArgumentException("Giáo án cần có quãng đường trước khi bắt đầu phiên tập."));
+        // BR_F2.2_10: Phiên mới chia 9 đoạn, phiên cũ dùng số đoạn đã lưu.
         validateDistance(distance, 9);
         session.setSegmentCount(9);
         session.setTotalDistanceM(distance.setScale(2, RoundingMode.HALF_UP));
@@ -78,6 +79,7 @@ public final class SessionDistanceTracking {
     }
 
     public static Segment next(TrainingSession session, List<SessionReading> readings, Integer number) {
+        // BR_F2.2_10: Chỉ nhận đoạn kế tiếp, không nhập trùng hoặc bỏ đoạn.
         int expected = recorded(readings).size() + 1;
         if (number == null || number < 1 || number > segmentCount(session) || number != expected) {
             throw new IllegalArgumentException("Nhập đúng đoạn tiếp theo (1–" + segmentCount(session) + "), không lặp hoặc bỏ qua đoạn.");
@@ -113,6 +115,7 @@ public final class SessionDistanceTracking {
 
     public static void assertCompletable(TrainingSession session, List<SessionReading> readings) {
         if (session.getTotalDistanceM() == null || SimulationRules.isSimulated(session)) return;
+        // BR_F2.2_10: Chỉ hoàn tất khi phiên đang chạy, đủ số đoạn và đủ quãng đường.
         if (!"IN_PROGRESS".equalsIgnoreCase(session.getStatus()) || recorded(readings).size() != segmentCount(session)) {
             throw new IllegalArgumentException("Chỉ hoàn thành khi đủ " + segmentCount(session) + " đoạn và phiên không đang chờ quyết định của HLV.");
         }

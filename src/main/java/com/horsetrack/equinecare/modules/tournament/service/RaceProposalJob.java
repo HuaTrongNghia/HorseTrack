@@ -35,6 +35,7 @@ public class RaceProposalJob {
 
     private static final Map<String, String> EXPIRED = Map.of(
             CompetitionEntry.WAITING_TRAINER, CompetitionEntry.TRAINER_EXPIRED,
+            // BR_F5_10: Chủ ngựa quá hạn quyết định thì chuyển OWNER_REVIEW sang OWNER_EXPIRED.
             CompetitionEntry.OWNER_REVIEW, CompetitionEntry.OWNER_EXPIRED,
             CompetitionEntry.WAITING_VET_EXAM, CompetitionEntry.VET_EXPIRED,
             CompetitionEntry.WAITING_PAYMENT, CompetitionEntry.PAYMENT_EXPIRED);
@@ -87,6 +88,7 @@ public class RaceProposalJob {
                 if (e.getStageDeadline() == null || now.isBefore(e.getStageDeadline())) continue;
                 // Đang có giao dịch VNPay chờ xác minh: đợi kết quả thanh toán
                 if (e.getInvoice() != null && RaceSlotAllocator.hasLiveTransaction(e.getInvoice())) continue;
+                // BR_F5_06: Đóng đề xuất quá hạn từng bước để giải phóng suất.
                 slots.close(e, EXPIRED.get(e.getStatus()), "Quá hạn " + STAGE.get(e.getStatus()) + " (hạn " + fmt(e.getStageDeadline()) + ")",
                         "RACE_AUTO_EXPIRE", now);
                 inc(r, "expired");

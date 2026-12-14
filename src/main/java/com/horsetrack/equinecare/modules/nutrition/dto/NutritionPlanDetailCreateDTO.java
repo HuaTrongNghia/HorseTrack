@@ -22,6 +22,7 @@ public class NutritionPlanDetailCreateDTO {
     private String mealType;
 
     @NotNull(message = "Định lượng (quantity) không được để trống")
+    // BR_F4_02: Định lượng từng món phải dương.
     @Positive(message = "Định lượng (quantity) phải lớn hơn 0")
     private Double quantity;
 }

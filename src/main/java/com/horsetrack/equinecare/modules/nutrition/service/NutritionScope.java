@@ -66,6 +66,7 @@ public class NutritionScope {
 
     /** BR_03: ai được lập khẩu phần cho ngựa ở thời điểm hiện tại */
     public void checkCanCreate(User user, Horse horse) {
+        // BR_F4_01: HLV phụ trách lập khẩu phần cho ngựa khỏe, bác sĩ lập khi ngựa bị khóa tập.
         boolean locked = Boolean.TRUE.equals(horse.getIsLocked());
         String role = String.valueOf(user.getRoleName());
         if (locked && !ROLE_VET.equals(role)) {
@@ -99,6 +100,7 @@ public class NutritionScope {
     }
 
     public void checkGroomZone(User user, Horse horse) {
+        // BR_GEN_06: Giới hạn nhân viên chăm sóc trong khu chuồng được giao.
         if (ROLE_GROOM.equals(user.getRoleName()) && !sameZone(user, horse)) {
             throw new AccessDeniedException("Ngựa " + horse.getHorseName() + " không thuộc khu chăm sóc của bạn.");
         }

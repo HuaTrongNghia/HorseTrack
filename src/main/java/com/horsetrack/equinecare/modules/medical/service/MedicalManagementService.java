@@ -138,6 +138,7 @@ public class MedicalManagementService {
     /** Kho báo thiếu hoặc hàng về trễ: bác sĩ chấp nhận chờ hàng, giữ nguyên phác đồ. */
     @Transactional(rollbackFor = Exception.class)
     public TreatmentProtocolDTO waitForRestock(Integer protocolId, ProtocolWaitRequestDTO request) {
+        // BR_F3_05: Bác sĩ có thể chọn chờ thuốc khi kho báo thiếu.
         TreatmentProtocol protocol = findProtocolForUpdate(protocolId);
         if (!"STOCK_SHORTAGE".equals(protocol.getState()) && !"REQUIRES_VET_REVIEW".equals(protocol.getState())) {
             throw new IllegalArgumentException("Chỉ chọn chờ hàng khi kho báo thiếu (STOCK_SHORTAGE) hoặc hàng về trễ (REQUIRES_VET_REVIEW). Hiện tại: "
@@ -164,6 +165,7 @@ public class MedicalManagementService {
         }
 
         protocolStockService.releaseHolds(old.getProtocolId(), "Trả hàng do phác đồ " + old.getProtocolCode() + " có phiên bản mới");
+        // BR_F3_07: Hủy hóa đơn chưa thanh toán khi thay phiên bản phác đồ.
         phaseBilling.cancelOpenPhaseInvoices(old, false, "Phác đồ " + old.getProtocolCode() + " có phiên bản mới");
         old.setState("SUPERSEDED");
         old.setClosedAt(LocalDateTime.now());
@@ -187,6 +189,7 @@ public class MedicalManagementService {
     @Transactional(rollbackFor = Exception.class)
     public TreatmentProtocolDTO addProgressNote(Integer protocolId, ProtocolTextRequestDTO request) {
         TreatmentProtocol protocol = findProtocolForUpdate(protocolId);
+        // BR_F3_07: Không ghi tiến trình khi phác đồ tạm dừng chờ thanh toán.
         if (!"IN_TREATMENT".equals(protocol.getState())) {
             throw new IllegalArgumentException("Chỉ ghi tiến trình khi phác đồ đang điều trị (IN_TREATMENT). Hiện tại: " + protocol.getState() + ".");
         }
@@ -391,6 +394,7 @@ public class MedicalManagementService {
                             + (continueTreatment ? "" : " | ngưng | " + note));
             return mapper.toDTO(protocol, true);
         }
+        // BR_F3_10: Hoàn tất giai đoạn trước rồi mới phát hành hóa đơn giai đoạn kế tiếp.
         phaseBilling.issuePhaseInvoices(protocol);
         if (!phaseBilling.isPhaseSettled(protocol, next.getPhaseNo())
                 && phaseBilling.findPhaseInvoice(protocol.getProtocolId(), next.getPhaseNo())
@@ -514,7 +518,9 @@ public class MedicalManagementService {
             throw new IllegalArgumentException("Chỉ hủy được phác đồ chưa cấp thuốc. Hiện tại: " + protocol.getState() + ".");
         }
         protocolStockService.releaseHolds(protocolId, "Trả hàng do hủy phác đồ " + protocol.getProtocolCode());
+        // BR_F3_09: Chỉ hủy trước khi cấp thuốc. Yêu cầu hoàn tiền kèm lý do, chưa kiểm tra tối thiểu 10 ký tự.
         phaseBilling.refundPaidPhaseInvoices(protocol, request.getContent().trim());
+        // BR_F3_07: Hủy hóa đơn giai đoạn chưa thanh toán cùng phác đồ.
         phaseBilling.cancelOpenPhaseInvoices(protocol, false, "Hủy phác đồ " + protocol.getProtocolCode());
         protocol.setState("CANCELLED");
         protocol.setClosedAt(LocalDateTime.now());
@@ -530,6 +536,7 @@ public class MedicalManagementService {
         Horse horse = horseRepository.findByIdForUpdate(request.getHorseId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ngựa với ID: " + request.getHorseId()));
 
+        // BR_F1_08: SRS cấm lập phác đồ cho ngựa chưa duyệt. Chưa kiểm tra trạng thái duyệt tại đây.
         Integer caseId = request.getCaseId() != null ? request.getCaseId() : (previous != null ? previous.getCaseId() : null);
         Integer recordId = request.getRecordId() != null ? request.getRecordId() : (previous != null ? previous.getRecordId() : null);
         if (caseId != null && !vetCaseExists(caseId)) {

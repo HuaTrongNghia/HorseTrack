@@ -25,6 +25,7 @@ public class HorseDeletionGuard {
     private final EntityManager entityManager;
 
     public void assertDeletable(Integer horseId) {
+        // BR_F1_11: Chặn xóa khi còn lịch tập, chăm sóc, điều trị, thi đấu hoặc nghĩa vụ chưa hoàn tất.
         List<String> blockers = new ArrayList<>();
         for (String[] rule : OPEN_WORK) {
             var query = entityManager.createNativeQuery("SELECT COUNT(*) FROM " + rule[1]

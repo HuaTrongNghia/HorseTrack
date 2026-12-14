@@ -279,12 +279,14 @@ public class TrainingPlanServiceImpl implements TrainingPlanService {
 
         // BR-03: ngựa đang khóa huấn luyện (VetLock) thì không được xếp lịch tập
         Horse horse = plan.getHorse();
+        // BR_F2.1_02: Không xếp buổi mới cho ngựa đang khóa tập.
         if (horse != null && Boolean.TRUE.equals(horse.getIsLocked())) {
             throw new IllegalArgumentException("Ngựa " + horse.getHorseName() + " đang bị khóa huấn luyện (VetLock), không thể xếp lịch tập.");
         }
 
         // Ngày tập phải nằm trong thời gian của giáo án
         LocalDate day = request.getSessionDate().toLocalDate();
+        // BR_F2.1_03: Ngày tập không được trước ngày bắt đầu giáo án.
         if (day.isBefore(plan.getStartDate()) || (plan.getEndDate() != null && day.isAfter(plan.getEndDate()))) {
             throw new IllegalArgumentException("Ngày tập " + day + " nằm ngoài thời gian giáo án (" + plan.getStartDate() + " đến " + plan.getEndDate() + ").");
         }
@@ -295,6 +297,7 @@ public class TrainingPlanServiceImpl implements TrainingPlanService {
         raceTrainingGuard.assertAllowed(horse, day, day, dayIntensity, "phân công buổi tập ngày " + day);
 
         // Người được gán phải là Groom đang hoạt động, phụ trách đúng khu chuồng của ngựa
+        // BR_F2.1_04: Chỉ giao buổi tập cho nhân viên đang hoạt động và phụ trách khu của ngựa.
         String barnZone = horseBarnZone(plan);
         // QA H3: khóa dòng Groom để 2 buổi tập phân công song song cho cùng Groom không cùng qua kiểm tra trùng giờ
         User assignee = userRepository.findByIdForUpdate(request.getAssignedToId())
@@ -305,6 +308,7 @@ public class TrainingPlanServiceImpl implements TrainingPlanService {
         if (Boolean.FALSE.equals(assignee.getIsActive())) {
             throw new IllegalArgumentException("Tài khoản Groom " + assignee.getFullName() + " đã bị vô hiệu hóa.");
         }
+        // BR_GEN_09: Nhân viên phải xác nhận tài khoản trước khi nhận lịch tập.
         com.horsetrack.equinecare.modules.auth.service.StaffAccountService.requireConfirmed(assignee, "phân công buổi tập");
         String groomZone = groomProfileRepository.findById(assignee.getUserId())
                 .map(gp -> gp.getAssignedBarnZone())
@@ -339,6 +343,7 @@ public class TrainingPlanServiceImpl implements TrainingPlanService {
 
         // F21-05 (BR34): một Groom không được có 2 buổi tập giao nhau về khung giờ
         LocalDateTime start = request.getSessionDate();
+        // BR_F2.1_05: Kiểm tra lịch trùng của nhân viên theo thời lượng buổi, mặc định 60 phút.
         List<TrainingSession> clashes = trainingSessionRepository.findOverlapping(assignee.getUserId(),
                 start.minusMinutes(sessionDurationMinutes), start.plusMinutes(sessionDurationMinutes));
         if (!clashes.isEmpty()) {
@@ -375,6 +380,7 @@ public class TrainingPlanServiceImpl implements TrainingPlanService {
             throw new IllegalArgumentException("Ngày bắt đầu đã qua. Chọn từ hôm nay trở đi.");
         }
         // Ngựa chưa được duyệt (chưa có chuồng) thì chưa thuộc CLB quản lý
+        // BR_F2.1_01: Dùng việc đã cấp chuồng làm dấu hiệu duyệt, chặn ngựa bị khóa hoặc còn giáo án mở.
         if (horse.getStall() == null) {
             throw new IllegalArgumentException("Ngựa chưa được duyệt và cấp chuồng, chưa thể lập giáo án.");
         }
@@ -397,6 +403,7 @@ public class TrainingPlanServiceImpl implements TrainingPlanService {
                 .customSummary(guide.customSummary())
                 .customSteps(guide.customSteps())
                 // Giáo án mới ở trạng thái chờ; chỉ chạy khi Groom xác nhận buổi tập và tới ngày bắt đầu
+                // BR_F2.1_07: Giáo án mới chờ kích hoạt.
                 .status(com.horsetrack.equinecare.modules.training.service.TrainingPlanActivator.PLAN_PENDING)
                 .createdAt(LocalDateTime.now())
                 .horse(horse)
@@ -579,6 +586,7 @@ public class TrainingPlanServiceImpl implements TrainingPlanService {
 
     /** HLV hủy được: giáo án chưa bắt đầu, ngựa không bị khóa, không có buổi đã bắt đầu / đã xong (giống TrainingPlanLifecycle.cancel) */
     static boolean canCancel(TrainingPlan plan) {
+        // BR_F2.1_08: Cờ cho phép hủy vẫn chấp nhận buổi CONFIRMED, khác điều kiện của SRS.
         if (!com.horsetrack.equinecare.modules.training.service.TrainingPlanActivator.PLAN_PENDING.equalsIgnoreCase(plan.getStatus())
                 || (plan.getHorse() != null && Boolean.TRUE.equals(plan.getHorse().getIsLocked()))) {
             return false;

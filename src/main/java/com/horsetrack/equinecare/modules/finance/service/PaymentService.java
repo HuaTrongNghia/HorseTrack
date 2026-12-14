@@ -78,6 +78,7 @@ public class PaymentService {
         if (!invoice.isOpen()) {
             throw new IllegalArgumentException("Hóa đơn " + invoice.getInvoiceCode() + " không ở trạng thái chờ thanh toán (hiện tại: " + invoice.getPaymentStatus() + ").");
         }
+        // BR_F3_10: Kiểm tra thứ tự giai đoạn trước khi tạo giao dịch VNPay.
         protocolPhaseBilling.assertPhaseOrder(invoice);
         BigDecimal amount = BillingPolicy.vnd(invoiceService.amountDue(invoice, LocalDate.now()));
         if (amount.signum() <= 0) {
@@ -144,6 +145,7 @@ public class PaymentService {
     /** IPN: VNPay gọi server-to-server. Trả về RspCode theo quy ước của VNPay. */
     @Transactional
     public Map<String, String> handleIpn(Map<String, String> params) {
+        // BR_FN_06: Xác minh chữ ký IPN, mã giao dịch và số tiền trước khi ghi nhận kết quả.
         if (!vnPay.verifySignature(params)) {
             log.warn("VNPay IPN {}: chữ ký không hợp lệ - {}", params.get("vnp_TxnRef"), vnPay.signatureProblem(params));
             return rsp("97", "Invalid Checksum");
@@ -162,6 +164,7 @@ public class PaymentService {
         if (amount.compareTo(tx.getAmountPaid()) != 0) {
             return rsp("04", "Invalid amount");
         }
+        // BR_FN_06: Không xử lý lặp giao dịch đã xác minh.
         if (!PaymentTransaction.PENDING_VERIFICATION.equals(tx.getPaymentStatus())) {
             return rsp("02", "Order already confirmed");
         }
@@ -201,6 +204,7 @@ public class PaymentService {
         }
         // querydr trả lời được thì kết quả querydr quyết định; không trả lời được thì dùng dữ liệu Return đã ký
         boolean querydrUnavailable = q == null || !q.ok() || QUERYDR_UNAVAILABLE.contains(q.responseCode());
+        // BR_FN_06: Ngoại lệ so với SRS: có thể nhận Return đã ký khi bật tùy chọn và không truy vấn được VNPay.
         if (PaymentTransaction.PENDING_VERIFICATION.equals(tx.getPaymentStatus()) && trustSignedReturn && querydrUnavailable) {
             acceptSignedReturn(tx, params, q);
         }
@@ -233,6 +237,7 @@ public class PaymentService {
     private VnPayGateway.QueryResult verifyWithVnPay(PaymentTransaction tx, String clientIp, String source) {
         lastQueried.put(tx.getTransactionRef(), java.time.Instant.now());
         VnPayGateway.QueryResult q = vnPay.queryTransaction(tx.getTransactionRef(), orderInfo(tx.getInvoice()), txnTime(tx), clientIp);
+        // BR_FN_06: Khi truy vấn VNPay, chỉ ghi nhận thành công nếu số tiền khớp.
         if (q.paid() && q.amount() != null && q.amount().compareTo(tx.getAmountPaid()) == 0) {
             finish(tx, true, q.transactionNo(), q.responseCode(), "querydr/" + source);
             return q;
@@ -377,6 +382,7 @@ public class PaymentService {
         HorseOwnerProfile profile = ownerProfileRepository.findById(invoice.getOwner().getUserId()).orElse(null);
         boolean noMoreDebt = invoiceRepository.findByOwner_UserIdAndPaymentStatusInOrderByDueDateAsc(invoice.getOwner().getUserId(), Invoice.OPEN_STATUSES).isEmpty();
         if (profile != null && InvoiceService.SERVICE_SUSPENDED.equals(profile.getServiceStatus()) && noMoreDebt) {
+            // BR_FN_04: Sau khi trả đủ, chuyển dịch vụ sang chờ quản lý kích hoạt lại.
             profile.setServiceStatus(InvoiceService.SERVICE_REACTIVATION_PENDING);
             ownerProfileRepository.save(profile);
         }
