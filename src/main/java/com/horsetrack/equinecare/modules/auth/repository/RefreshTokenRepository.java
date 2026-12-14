@@ -18,4 +18,14 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
     @Modifying
     @Query("UPDATE RefreshToken r SET r.revoked = true WHERE r.user.userId = :userId AND r.revoked = false")
     int revokeAllByUserId(@Param("userId") Integer userId);
+
+    // Trang "Đang truy cập": lần gần nhất mỗi tài khoản đăng nhập hoặc được gia hạn phiên
+    interface LastSession {
+        Integer getUserId();
+
+        java.time.LocalDateTime getLastSessionAt();
+    }
+
+    @Query("SELECT r.user.userId AS userId, MAX(r.createdAt) AS lastSessionAt FROM RefreshToken r GROUP BY r.user.userId")
+    java.util.List<LastSession> findLastSessionPerUser();
 }

@@ -113,6 +113,7 @@ Nhiều endpoint dùng chung còn lọc dữ liệu theo phạm vi: HLV chỉ th
 | Method | Endpoint | Chức năng | Vai trò khác |
 |---|---|---|---|
 | GET | `/api/v1/email-logs` | Nhật ký gửi email | — |
+| GET | `/api/v1/presence` | Người dùng và thiết bị đang truy cập | — |
 
 **FinanceReportController**
 
