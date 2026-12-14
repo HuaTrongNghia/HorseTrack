@@ -357,6 +357,16 @@ public class TrainingPlanServiceImpl implements TrainingPlanService {
         trackSlotGuard.assertFree(plan, horse, start);
 
         trainingSessionRepository.save(session);
+        notifyAssignedGroom(assignee, plan, horse, start);
+    }
+
+    // Groom nhận chuông khi được HLV giao buổi tập mới, bấm vào mở danh sách phiên tập để xác nhận
+    private void notifyAssignedGroom(User groom, TrainingPlan plan, Horse horse, LocalDateTime start) {
+        String horseName = horse != null ? horse.getHorseName() : "ngựa";
+        String when = start.format(DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy"));
+        String message = "Bạn được giao buổi tập ngựa " + horseName + " lúc " + when
+                + " (giáo án \"" + plan.getPlanName() + "\"). Vào Phiên tập được giao để xác nhận buổi tập trước giờ tập.";
+        appNotifications.push(groom, "TRAINING_SESSION_ASSIGNED", "Buổi tập mới: " + horseName + " lúc " + when, message, "/groom/sessions");
     }
 
     @Override
